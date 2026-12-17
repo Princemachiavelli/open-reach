@@ -23,6 +23,16 @@ class ContactSyncDataType(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     DATA_TRUSTED_CONTACT: _ClassVar[ContactSyncDataType]
     DATA_TRUSTING_CONTACT: _ClassVar[ContactSyncDataType]
     DATA_CONTACT_LOCATION: _ClassVar[ContactSyncDataType]
+
+class ContactSyncStatus(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    SYNC_STATUS_OK: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_UP_TO_DATE: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_GENERIC_ERROR: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_BUSY: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_UNSUPPORTED_PROTOCOL_VERSION: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_UNSUPPORTED_DATA_TYPE: _ClassVar[ContactSyncStatus]
+    SYNC_STATUS_MISSING_INFO: _ClassVar[ContactSyncStatus]
 SYNC_FULL: ContactSyncType
 SYNC_INCREMENTAL: ContactSyncType
 DATA_CONTACT: ContactSyncDataType
@@ -32,6 +42,13 @@ DATA_MESSENGER_ACCOUNT: ContactSyncDataType
 DATA_TRUSTED_CONTACT: ContactSyncDataType
 DATA_TRUSTING_CONTACT: ContactSyncDataType
 DATA_CONTACT_LOCATION: ContactSyncDataType
+SYNC_STATUS_OK: ContactSyncStatus
+SYNC_STATUS_UP_TO_DATE: ContactSyncStatus
+SYNC_STATUS_GENERIC_ERROR: ContactSyncStatus
+SYNC_STATUS_BUSY: ContactSyncStatus
+SYNC_STATUS_UNSUPPORTED_PROTOCOL_VERSION: ContactSyncStatus
+SYNC_STATUS_UNSUPPORTED_DATA_TYPE: ContactSyncStatus
+SYNC_STATUS_MISSING_INFO: ContactSyncStatus
 CONTACT_SYNC_CONFIG_FIELD_NUMBER: _ClassVar[int]
 contact_sync_config: _descriptor.FieldDescriptor
 CONTACT_SYNC_REF_FIELD_NUMBER: _ClassVar[int]
@@ -91,17 +108,37 @@ class SubscribeResponse(_message.Message):
     status: int
     def __init__(self, status: _Optional[int] = ...) -> None: ...
 
+class ContactUpdatedNotification(_message.Message):
+    __slots__ = ("uuid", "deleted")
+    UUID_FIELD_NUMBER: _ClassVar[int]
+    DELETED_FIELD_NUMBER: _ClassVar[int]
+    uuid: _gdi_data_types_pb2.UUID
+    deleted: bool
+    def __init__(self, uuid: _Optional[_Union[_gdi_data_types_pb2.UUID, _Mapping]] = ..., deleted: _Optional[bool] = ...) -> None: ...
+
+class TimestampUpdatedNotification(_message.Message):
+    __slots__ = ("timestamp",)
+    TIMESTAMP_FIELD_NUMBER: _ClassVar[int]
+    timestamp: int
+    def __init__(self, timestamp: _Optional[int] = ...) -> None: ...
+
 class InReachContactSyncService(_message.Message):
-    __slots__ = ("sync_request", "sync_response", "subscribe_request", "subscribe_response")
+    __slots__ = ("sync_request", "sync_response", "subscribe_request", "subscribe_response", "contact_updated_notification", "presets_updated_notification", "quicktexts_updated_notification")
     SYNC_REQUEST_FIELD_NUMBER: _ClassVar[int]
     SYNC_RESPONSE_FIELD_NUMBER: _ClassVar[int]
     SUBSCRIBE_REQUEST_FIELD_NUMBER: _ClassVar[int]
     SUBSCRIBE_RESPONSE_FIELD_NUMBER: _ClassVar[int]
+    CONTACT_UPDATED_NOTIFICATION_FIELD_NUMBER: _ClassVar[int]
+    PRESETS_UPDATED_NOTIFICATION_FIELD_NUMBER: _ClassVar[int]
+    QUICKTEXTS_UPDATED_NOTIFICATION_FIELD_NUMBER: _ClassVar[int]
     sync_request: SyncRequest
     sync_response: SyncResponse
     subscribe_request: SubscribeRequest
     subscribe_response: SubscribeResponse
-    def __init__(self, sync_request: _Optional[_Union[SyncRequest, _Mapping]] = ..., sync_response: _Optional[_Union[SyncResponse, _Mapping]] = ..., subscribe_request: _Optional[_Union[SubscribeRequest, _Mapping]] = ..., subscribe_response: _Optional[_Union[SubscribeResponse, _Mapping]] = ...) -> None: ...
+    contact_updated_notification: ContactUpdatedNotification
+    presets_updated_notification: TimestampUpdatedNotification
+    quicktexts_updated_notification: TimestampUpdatedNotification
+    def __init__(self, sync_request: _Optional[_Union[SyncRequest, _Mapping]] = ..., sync_response: _Optional[_Union[SyncResponse, _Mapping]] = ..., subscribe_request: _Optional[_Union[SubscribeRequest, _Mapping]] = ..., subscribe_response: _Optional[_Union[SubscribeResponse, _Mapping]] = ..., contact_updated_notification: _Optional[_Union[ContactUpdatedNotification, _Mapping]] = ..., presets_updated_notification: _Optional[_Union[TimestampUpdatedNotification, _Mapping]] = ..., quicktexts_updated_notification: _Optional[_Union[TimestampUpdatedNotification, _Mapping]] = ...) -> None: ...
 
 class ContactSyncDataTypeConfig(_message.Message):
     __slots__ = ("request_info", "min_transaction_id", "max_transaction_id", "low_watermark_timestamp", "high_watermark_timestamp")
@@ -161,6 +198,26 @@ class PresetMessage(_message.Message):
     text: str
     def __init__(self, code: _Optional[int] = ..., addresses: _Optional[_Iterable[str]] = ..., special_addresses: _Optional[_Iterable[int]] = ..., text: _Optional[str] = ...) -> None: ...
 
+class ContactRef(_message.Message):
+    __slots__ = ("uuid", "deleted", "read_only", "name_edit_time", "email_edit_time", "mobile_edit_time", "inreach_edit_time", "imei_edit_time")
+    UUID_FIELD_NUMBER: _ClassVar[int]
+    DELETED_FIELD_NUMBER: _ClassVar[int]
+    READ_ONLY_FIELD_NUMBER: _ClassVar[int]
+    NAME_EDIT_TIME_FIELD_NUMBER: _ClassVar[int]
+    EMAIL_EDIT_TIME_FIELD_NUMBER: _ClassVar[int]
+    MOBILE_EDIT_TIME_FIELD_NUMBER: _ClassVar[int]
+    INREACH_EDIT_TIME_FIELD_NUMBER: _ClassVar[int]
+    IMEI_EDIT_TIME_FIELD_NUMBER: _ClassVar[int]
+    uuid: _gdi_data_types_pb2.UUID
+    deleted: bool
+    read_only: bool
+    name_edit_time: int
+    email_edit_time: int
+    mobile_edit_time: int
+    inreach_edit_time: int
+    imei_edit_time: int
+    def __init__(self, uuid: _Optional[_Union[_gdi_data_types_pb2.UUID, _Mapping]] = ..., deleted: _Optional[bool] = ..., read_only: _Optional[bool] = ..., name_edit_time: _Optional[int] = ..., email_edit_time: _Optional[int] = ..., mobile_edit_time: _Optional[int] = ..., inreach_edit_time: _Optional[int] = ..., imei_edit_time: _Optional[int] = ...) -> None: ...
+
 class QuickText(_message.Message):
     __slots__ = ("text",)
     TEXT_FIELD_NUMBER: _ClassVar[int]
@@ -168,12 +225,14 @@ class QuickText(_message.Message):
     def __init__(self, text: _Optional[str] = ...) -> None: ...
 
 class ContactSyncItemRef(_message.Message):
-    __slots__ = ("preset_code", "quick_text")
+    __slots__ = ("contact_ref", "preset_code", "quick_text")
+    CONTACT_REF_FIELD_NUMBER: _ClassVar[int]
     PRESET_CODE_FIELD_NUMBER: _ClassVar[int]
     QUICK_TEXT_FIELD_NUMBER: _ClassVar[int]
+    contact_ref: ContactRef
     preset_code: int
     quick_text: QuickText
-    def __init__(self, preset_code: _Optional[int] = ..., quick_text: _Optional[_Union[QuickText, _Mapping]] = ...) -> None: ...
+    def __init__(self, contact_ref: _Optional[_Union[ContactRef, _Mapping]] = ..., preset_code: _Optional[int] = ..., quick_text: _Optional[_Union[QuickText, _Mapping]] = ...) -> None: ...
 
 class ContactSyncItemData(_message.Message):
     __slots__ = ("contact", "preset_message")

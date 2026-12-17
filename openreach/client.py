@@ -18,16 +18,22 @@ from bleak import BleakClient, BleakScanner
 from .framing import MlrChannel, build_gfdi_packet, parse_gfdi_frame
 from .models import (
   ACTIVATION_STATUS_NAMES,
+  CONTACT_SYNC_STATUS_NAMES,
   EMERGENCY_STATUS_NAMES,
+  MAILBOX_CHECK_STATUS_NAMES,
   MSG_LIST_FILTER_MASK,
   TRACKING_STATE_NAMES,
   TRANSPORT_TYPE_NAMES,
   WEATHER_PROVIDER_NAMES,
   WEATHER_TYPE_NAMES,
   contact_pb_to_dict,
+  fill_contact_pb,
+  fill_contact_ref_pb,
   fill_garmin_msg_uuid,
+  fill_preset_pb,
   fill_uuid_pb,
   message_pb_to_dict,
+  normalize_contact_dict,
   preset_pb_to_dict,
   track_location_pb_to_dict,
   uuid_pb_to_str,
@@ -50,6 +56,7 @@ CHAR_RX_0 = "6a4e2810-667b-11e3-949a-0800200c9a66"
 CHAR_TX_0 = "6a4e2820-667b-11e3-949a-0800200c9a66"
 
 CLIENT_UUID = b"inReach\x00"
+APP_SYNC_UUID = uuid_mod.UUID("11111111-2222-3333-4444-555555555555")
 
 
 async def scan_garmin_devices(timeout: float = 5.0) -> list[dict[str, Any]]:
@@ -95,6 +102,10 @@ class InReachClient:
     self._reader_task: asyncio.Task[None] | None = None
     self.device_info_gfdi: dict[str, Any] = {}
     self.on_smart_event: Callable[[int, gdi_smart_pb2.Smart, bytes], None] | None = None
+    self._pending_push: dict[int, dict[str, Any]] = {}
+    self._push_sessions: dict[int, dict[str, Any]] = {}
+    self._next_push_sid = 100
+    self._last_push_ts = 0
 
   def _next_seq(self) -> int:
     s = self._seq
@@ -352,14 +363,132 @@ class InReachClient:
       resp.connectiq_http_service.raw_resource_response.http_status_code = 0
       await self.send_smart_response(rid, resp)
       return
-    if smart.HasField("generic_item_transfer_service") and smart.generic_item_transfer_service.HasField("item_list_request"):
-      resp = gdi_smart_pb2.Smart()
-      resp.generic_item_transfer_service.item_list_response.status = gdi_generic_item_transfer_pb2.ITEM_LIST_NO_ITEMS
-      resp.generic_item_transfer_service.item_list_response.session_id = 0
-      await self.send_smart_response(rid, resp)
-      return
+    if smart.HasField("generic_item_transfer_service"):
+      git = smart.generic_item_transfer_service
+      if git.HasField("item_list_request"):
+        await self._handle_device_item_list_request(rid, git.item_list_request)
+        return
+      if git.HasField("item_data_request"):
+        await self._handle_device_item_data_request(rid, git.item_data_request)
+        return
+      if git.HasField("cancel_session_request"):
+        csr = git.cancel_session_request
+        push = self._push_sessions.pop(csr.session_id, None)
+        if push:
+          push["canceled"] = True
+          push["reason"] = csr.reason if csr.HasField("reason") else None
+          push["done_event"].set()
+        resp = gdi_smart_pb2.Smart()
+        resp.generic_item_transfer_service.cancel_session_response.status = (
+          gdi_generic_item_transfer_pb2.CancelSessionResponse.SUCCESS
+        )
+        await self.send_smart_response(rid, resp)
+        return
+      if git.HasField("session_completed_notification"):
+        scn = git.session_completed_notification
+        push = self._push_sessions.pop(scn.session_id, None)
+        if push:
+          push["reason"] = scn.reason
+          push["done_event"].set()
+        if self.verbose:
+          print(f"[DEV->HOST #{rid}] GIT.SessionCompleted sid={scn.session_id} reason={scn.reason}", file=sys.stderr, flush=True)
+        return
     if self.on_smart_event:
       self.on_smart_event(rid, smart, full)
+
+  async def _handle_device_item_list_request(
+    self,
+    rid: int,
+    ilr: gdi_generic_item_transfer_pb2.ItemListRequest,
+  ) -> None:
+    dtype: int | None = None
+    if ilr.HasField("config") and ilr.config.HasExtension(gdi_inreach_contacts_pb2.contact_sync_config):
+      cfg = ilr.config.Extensions[gdi_inreach_contacts_pb2.contact_sync_config]
+      if cfg.HasField("request_info") and cfg.request_info.HasField("data_type"):
+        dtype = cfg.request_info.data_type
+
+    push = self._pending_push.get(dtype) if dtype is not None else None
+    resp = gdi_smart_pb2.Smart()
+    lr = resp.generic_item_transfer_service.item_list_response
+    if push is None:
+      lr.status = gdi_generic_item_transfer_pb2.ITEM_LIST_NO_ITEMS
+      lr.session_id = 0
+      await self.send_smart_response(rid, resp)
+      return
+
+    sid = ilr.session_id if (ilr.HasField("session_id") and ilr.session_id) else push["session_id"]
+    self._push_sessions[sid] = push
+    offset = ilr.list_offset if ilr.HasField("list_offset") else 0
+    max_refs = ilr.max_item_ref_count if (ilr.HasField("max_item_ref_count") and ilr.max_item_ref_count > 0) else 20
+    refs = push["refs"]
+    lr.session_id = sid
+
+    if not refs:
+      lr.status = gdi_generic_item_transfer_pb2.ITEM_LIST_NO_ITEMS
+      push["list_served"] = True
+      push["done_event"].set()
+    else:
+      batch = refs[offset:offset + max_refs]
+      lr.status = gdi_generic_item_transfer_pb2.ITEM_LIST_SUCCESS
+      lr.max_request_count = 5
+      lr.items.extend(batch)
+      if offset + len(batch) < len(refs):
+        lr.next_list_offset = offset + len(batch)
+      else:
+        push["list_served"] = True
+
+    if self.verbose:
+      print(
+        f"[DEV->HOST #{rid}] GIT.ItemList(dtype={dtype}, off={offset}) -> {len(lr.items)} ref(s) sid={sid}",
+        file=sys.stderr,
+        flush=True,
+      )
+    await self.send_smart_response(rid, resp)
+
+  async def _handle_device_item_data_request(
+    self,
+    rid: int,
+    idr: gdi_generic_item_transfer_pb2.ItemDataRequest,
+  ) -> None:
+    push = self._push_sessions.get(idr.session_id)
+    resp = gdi_smart_pb2.Smart()
+    dr = resp.generic_item_transfer_service.item_data_response
+    dr.session_id = idr.session_id
+    if push is None:
+      dr.status = gdi_generic_item_transfer_pb2.ITEM_DATA_INVALID_SESSION_ID
+      await self.send_smart_response(rid, resp)
+      return
+
+    dr.status = gdi_generic_item_transfer_pb2.ITEM_DATA_SUCCESS
+    dr.max_request_count = 5
+    dtype = push["data_type"]
+    items_by_key = push["items_by_key"]
+
+    for req_ref in idr.items:
+      key: Any = None
+      if req_ref.HasExtension(gdi_inreach_contacts_pb2.contact_sync_ref):
+        cref = req_ref.Extensions[gdi_inreach_contacts_pb2.contact_sync_ref]
+        if dtype == gdi_inreach_contacts_pb2.DATA_CONTACT and cref.HasField("contact_ref"):
+          key = uuid_pb_to_str(cref.contact_ref.uuid)
+        elif dtype == gdi_inreach_contacts_pb2.DATA_PRESET_MESSAGE and cref.HasField("preset_code"):
+          key = cref.preset_code
+      if key is None and dtype == gdi_inreach_contacts_pb2.DATA_CONTACT and req_ref.HasField("uuid"):
+        key = uuid_pb_to_str(req_ref.uuid)
+
+      item_pb = items_by_key.get(key)
+      if item_pb is not None:
+        dr.items.add().CopyFrom(item_pb)
+        push["data_served"] += 1
+      else:
+        dr.invalid_items.add().CopyFrom(req_ref)
+
+    if self.verbose:
+      print(
+        f"[DEV->HOST #{rid}] GIT.ItemData(sid={idr.session_id}, dtype={dtype}) -> {len(dr.items)} item(s)",
+        file=sys.stderr,
+        flush=True,
+      )
+    await self.send_smart_response(rid, resp)
 
   # -------------------------------------------------------------------------
   # Read-Only Device, Account, Plan, Tracking, Weather & Sync APIs
@@ -391,6 +520,10 @@ class InReachClient:
       out["model_name"] = info.friendly_name
     if info.HasField("unit_id"):
       out["unit_id"] = info.unit_id
+    if info.HasField("mailbox_check_status"):
+      out["mailbox_check_status"] = MAILBOX_CHECK_STATUS_NAMES.get(
+        info.mailbox_check_status, str(info.mailbox_check_status)
+      )
     if info.HasField("last_mailbox_check"):
       out["last_mailbox_check"] = fmt_ts(info.last_mailbox_check)
     if info.HasField("emergency_session"):
@@ -505,7 +638,6 @@ class InReachClient:
     return messages
 
   async def read_contacts_presets_quicktexts(self, limit: int = 50) -> dict[str, list[Any]]:
-    app_u = uuid_mod.UUID("11111111-2222-3333-4444-555555555555")
     out: dict[str, list[Any]] = {"contacts": [], "presets": [], "quick_texts": []}
 
     for dtype_id, bucket in (
@@ -518,7 +650,7 @@ class InReachClient:
       ilr.max_item_ref_count = limit
       ext102 = ilr.config.Extensions[gdi_inreach_contacts_pb2.contact_sync_config]
       ext102.request_info.protocol_version = 1
-      fill_uuid_pb(ext102.request_info.app_uuid, app_u)
+      fill_uuid_pb(ext102.request_info.app_uuid, APP_SYNC_UUID)
       ext102.request_info.sync_type = gdi_inreach_contacts_pb2.SYNC_FULL
       ext102.request_info.data_type = dtype_id
       ext102.min_transaction_id = 0
@@ -669,3 +801,183 @@ class InReachClient:
       "sent_unix": now_unix,
       "supply_location": include_location,
     }
+
+  async def trigger_mailbox_check(self) -> dict[str, Any]:
+    """Trigger an Iridium satellite mailbox check via Smart.29 -> field 5."""
+    req = gdi_smart_pb2.Smart()
+    req.inreach_messaging_service.mailbox_check_request.SetInParent()
+    resp = await self.request_smart(req, timeout=5.0, label="Messaging.MailboxCheck")
+    if not resp or not resp.inreach_messaging_service.HasField("mailbox_check_response"):
+      return {"ok": False, "error": "no response"}
+    st = resp.inreach_messaging_service.mailbox_check_response.status
+    return {"ok": st == 1, "status": st}
+
+  # -------------------------------------------------------------------------
+  # Host -> Device Push Sync (Smart.32 SyncRequest + Reverse Smart.31 ext102)
+  # -------------------------------------------------------------------------
+
+  def _next_push_timestamp(self) -> int:
+    ts = max(int(time.time()), self._last_push_ts + 1)
+    self._last_push_ts = ts
+    return ts
+
+  async def _push_contact_sync(
+    self,
+    data_type: int,
+    refs: list[gdi_generic_item_transfer_pb2.GenericItemReference],
+    items_by_key: dict[Any, gdi_generic_item_transfer_pb2.GenericItemData],
+    *,
+    label: str,
+    timeout: float = 12.0,
+    include_tx_id: bool = False,
+  ) -> dict[str, Any]:
+    sid = self._next_push_sid
+    self._next_push_sid += 1
+    done_event = asyncio.Event()
+    push_state: dict[str, Any] = {
+      "data_type": data_type,
+      "session_id": sid,
+      "refs": refs,
+      "items_by_key": items_by_key,
+      "done_event": done_event,
+      "list_served": False,
+      "data_served": 0,
+      "canceled": False,
+      "reason": None,
+    }
+    self._pending_push[data_type] = push_state
+    try:
+      ts = self._next_push_timestamp()
+      status = 0
+      for bump in (0, 60):
+        req = gdi_smart_pb2.Smart()
+        sr = req.inreach_contact_sync_service.sync_request
+        sr.request_info.protocol_version = 1
+        fill_uuid_pb(sr.request_info.app_uuid, APP_SYNC_UUID)
+        sr.request_info.sync_type = gdi_inreach_contacts_pb2.SYNC_FULL
+        sr.request_info.data_type = data_type
+        sr.timestamp = ts + bump
+        if include_tx_id:
+          sr.ending_transaction_id = ts + bump
+
+        resp = await self.request_smart(req, timeout=5.0, label=f"ContactSync.Sync({label})")
+        if not resp or not resp.inreach_contact_sync_service.HasField("sync_response"):
+          return {"ok": False, "error": "No SyncResponse from device"}
+        status = resp.inreach_contact_sync_service.sync_response.status
+        if status == gdi_inreach_contacts_pb2.SYNC_STATUS_UP_TO_DATE and bump == 0:
+          continue
+        break
+
+      st_name = CONTACT_SYNC_STATUS_NAMES.get(status, str(status))
+      if status != gdi_inreach_contacts_pb2.SYNC_STATUS_OK:
+        return {"ok": False, "status": status, "status_name": st_name, "error": f"SyncRequest rejected: {st_name}"}
+
+      try:
+        await asyncio.wait_for(done_event.wait(), timeout=timeout)
+      except TimeoutError:
+        if not push_state["list_served"]:
+          return {"ok": False, "status": status, "error": "Timed out waiting for device to pull updated items"}
+
+      return {
+        "ok": not push_state["canceled"],
+        "status": status,
+        "status_name": st_name,
+        "pushed_count": len(refs),
+        "items_served": push_state["data_served"],
+        "list_served": push_state["list_served"],
+        "reason": push_state["reason"],
+      }
+    finally:
+      self._pending_push.pop(data_type, None)
+      self._push_sessions.pop(sid, None)
+
+  async def push_quick_texts(self, quick_texts: list[str], timeout: float = 12.0) -> dict[str, Any]:
+    """Push a full Quick Texts list to the inReach via Smart.32 + reverse Smart.31 ext102."""
+    refs: list[gdi_generic_item_transfer_pb2.GenericItemReference] = []
+    for text in quick_texts:
+      t = str(text).strip()
+      if not t:
+        continue
+      ref = gdi_generic_item_transfer_pb2.GenericItemReference()
+      ref.Extensions[gdi_inreach_contacts_pb2.contact_sync_ref].quick_text.text = t
+      refs.append(ref)
+    return await self._push_contact_sync(
+      gdi_inreach_contacts_pb2.DATA_QUICK_TEXT,
+      refs,
+      {},
+      label="QUICK_TEXT",
+      timeout=timeout,
+    )
+
+  async def push_presets(self, presets: list[dict[str, Any]], timeout: float = 12.0) -> dict[str, Any]:
+    """Push Preset / Check-In entries to the inReach via Smart.32 + reverse Smart.31 ext102."""
+    refs: list[gdi_generic_item_transfer_pb2.GenericItemReference] = []
+    items_by_key: dict[int, gdi_generic_item_transfer_pb2.GenericItemData] = {}
+    for idx, p in enumerate(presets, 1):
+      code = int(p.get("code") if p.get("code") is not None else idx)
+      ref = gdi_generic_item_transfer_pb2.GenericItemReference()
+      ref.Extensions[gdi_inreach_contacts_pb2.contact_sync_ref].preset_code = code
+      refs.append(ref)
+
+      item = gdi_generic_item_transfer_pb2.GenericItemData()
+      fill_preset_pb(item.Extensions[gdi_inreach_contacts_pb2.contact_sync_data].preset_message, {**p, "code": code})
+      items_by_key[code] = item
+
+    return await self._push_contact_sync(
+      gdi_inreach_contacts_pb2.DATA_PRESET_MESSAGE,
+      refs,
+      items_by_key,
+      label="PRESET_MESSAGE",
+      timeout=timeout,
+    )
+
+  async def push_contacts(
+    self,
+    contacts: list[dict[str, Any]],
+    deleted_uuids: list[str] | None = None,
+    timeout: float = 15.0,
+  ) -> dict[str, Any]:
+    """Push Contacts (add/edit/delete) to the inReach via Smart.32 + reverse Smart.31 ext102."""
+    now_unix = self._next_push_timestamp()
+    refs: list[gdi_generic_item_transfer_pb2.GenericItemReference] = []
+    items_by_key: dict[str, gdi_generic_item_transfer_pb2.GenericItemData] = {}
+
+    for raw_c in contacts:
+      c = normalize_contact_dict(raw_c, now_unix)
+      ref = gdi_generic_item_transfer_pb2.GenericItemReference()
+      fill_uuid_pb(ref.uuid, uuid_mod.UUID(c["uuid"]))
+      fill_contact_ref_pb(
+        ref.Extensions[gdi_inreach_contacts_pb2.contact_sync_ref].contact_ref,
+        c,
+        deleted=False,
+        now_unix=now_unix,
+      )
+      refs.append(ref)
+
+      item = gdi_generic_item_transfer_pb2.GenericItemData()
+      fill_contact_pb(item.Extensions[gdi_inreach_contacts_pb2.contact_sync_data].contact, c, now_unix=now_unix)
+      items_by_key[c["uuid"]] = item
+
+    for del_u in deleted_uuids or []:
+      try:
+        u_obj = uuid_mod.UUID(str(del_u).strip())
+      except ValueError:
+        continue
+      ref = gdi_generic_item_transfer_pb2.GenericItemReference()
+      fill_uuid_pb(ref.uuid, u_obj)
+      fill_contact_ref_pb(
+        ref.Extensions[gdi_inreach_contacts_pb2.contact_sync_ref].contact_ref,
+        {"uuid": str(u_obj)},
+        deleted=True,
+        now_unix=now_unix,
+      )
+      refs.append(ref)
+
+    return await self._push_contact_sync(
+      gdi_inreach_contacts_pb2.DATA_CONTACT,
+      refs,
+      items_by_key,
+      label="CONTACT",
+      timeout=timeout,
+      include_tx_id=True,
+    )

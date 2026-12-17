@@ -87,6 +87,21 @@ WEATHER_PROVIDER_NAMES: dict[int, str] = {
   3: "METEOBLUE",
 }
 
+MAILBOX_CHECK_STATUS_NAMES: dict[int, str] = {
+  1: "CHECKING",
+  2: "NOT_CHECKING",
+}
+
+CONTACT_SYNC_STATUS_NAMES: dict[int, str] = {
+  1: "OK",
+  2: "UP_TO_DATE",
+  3: "GENERIC_ERROR",
+  4: "BUSY",
+  5: "UNSUPPORTED_PROTOCOL_VERSION",
+  6: "UNSUPPORTED_DATA_TYPE",
+  7: "MISSING_INFO",
+}
+
 
 def uuid_pb_to_str(u: gdi_data_types_pb2.UUID | None) -> str | None:
   if u is None or (u.most_significant == 0 and u.least_significant == 0 and not u.HasField("most_significant")):
@@ -187,13 +202,104 @@ def contact_pb_to_dict(c: gdi_inreach_contacts_pb2.Contact) -> dict[str, Any]:
   return {
     "type": "contact",
     "uuid": uuid_pb_to_str(c.uuid),
+    "read_only": bool(c.read_only) if c.HasField("read_only") else False,
     "name": name,
-    "organization": c.organization or None,
-    "mobile": c.mobile or None,
-    "email": c.email or None,
-    "inreach": c.inreach or None,
-    "imei": c.imei or None,
+    "first_name": c.first_name or "",
+    "last_name": c.last_name or "",
+    "organization": c.organization or "",
+    "mobile": c.mobile or "",
+    "email": c.email or "",
+    "inreach": c.inreach or "",
+    "imei": c.imei or "",
+    "name_edit_time": c.name_edit_time if c.HasField("name_edit_time") else 0,
+    "email_edit_time": c.email_edit_time if c.HasField("email_edit_time") else 0,
+    "mobile_edit_time": c.mobile_edit_time if c.HasField("mobile_edit_time") else 0,
+    "inreach_edit_time": c.inreach_edit_time if c.HasField("inreach_edit_time") else 0,
+    "imei_edit_time": c.imei_edit_time if c.HasField("imei_edit_time") else 0,
   }
+
+
+def normalize_contact_dict(d: dict[str, Any], now_unix: int) -> dict[str, Any]:
+  """Normalize an incoming contact dict (from UI/API) with valid UUID and edit timestamps."""
+  raw_uuid = (d.get("uuid") or "").strip()
+  try:
+    u_str = str(uuid_mod.UUID(raw_uuid)) if raw_uuid else str(uuid_mod.uuid4())
+  except ValueError:
+    u_str = str(uuid_mod.uuid4())
+
+  first = (d.get("first_name") or "").strip()
+  last = (d.get("last_name") or "").strip()
+  org = (d.get("organization") or "").strip()
+  if not first and not last and d.get("name"):
+    parts = str(d["name"]).strip().split(None, 1)
+    first = parts[0] if parts else ""
+    last = parts[1] if len(parts) > 1 else ""
+
+  mobile = (d.get("mobile") or "").strip()
+  email = (d.get("email") or "").strip()
+  inreach = (d.get("inreach") or "").strip()
+  imei = (d.get("imei") or "").strip()
+  name = f"{first} {last}".strip() or org or mobile or email or inreach or "(unnamed)"
+
+  return {
+    "type": "contact",
+    "uuid": u_str,
+    "read_only": bool(d.get("read_only", False)),
+    "name": name,
+    "first_name": first,
+    "last_name": last,
+    "organization": org,
+    "mobile": mobile,
+    "email": email,
+    "inreach": inreach,
+    "imei": imei,
+    "name_edit_time": int(d.get("name_edit_time") or now_unix),
+    "email_edit_time": int(d.get("email_edit_time") or now_unix),
+    "mobile_edit_time": int(d.get("mobile_edit_time") or now_unix),
+    "inreach_edit_time": int(d.get("inreach_edit_time") or now_unix),
+    "imei_edit_time": int(d.get("imei_edit_time") or now_unix),
+  }
+
+
+def fill_contact_ref_pb(
+  dst: gdi_inreach_contacts_pb2.ContactRef,
+  c: dict[str, Any],
+  *,
+  deleted: bool = False,
+  now_unix: int = 0,
+) -> None:
+  fill_uuid_pb(dst.uuid, uuid_mod.UUID(c["uuid"]))
+  dst.deleted = deleted
+  dst.read_only = bool(c.get("read_only", False))
+  dst.name_edit_time = int(c.get("name_edit_time") or now_unix)
+  dst.email_edit_time = int(c.get("email_edit_time") or now_unix)
+  dst.mobile_edit_time = int(c.get("mobile_edit_time") or now_unix)
+  dst.inreach_edit_time = int(c.get("inreach_edit_time") or now_unix)
+  dst.imei_edit_time = int(c.get("imei_edit_time") or now_unix)
+
+
+def fill_contact_pb(dst: gdi_inreach_contacts_pb2.Contact, c: dict[str, Any], now_unix: int = 0) -> None:
+  fill_uuid_pb(dst.uuid, uuid_mod.UUID(c["uuid"]))
+  dst.read_only = bool(c.get("read_only", False))
+  dst.name_edit_time = int(c.get("name_edit_time") or now_unix)
+  if c.get("first_name"):
+    dst.first_name = c["first_name"]
+  if c.get("last_name"):
+    dst.last_name = c["last_name"]
+  if c.get("organization"):
+    dst.organization = c["organization"]
+  dst.email_edit_time = int(c.get("email_edit_time") or now_unix)
+  if c.get("email"):
+    dst.email = c["email"]
+  dst.mobile_edit_time = int(c.get("mobile_edit_time") or now_unix)
+  if c.get("mobile"):
+    dst.mobile = c["mobile"]
+  dst.inreach_edit_time = int(c.get("inreach_edit_time") or now_unix)
+  if c.get("inreach"):
+    dst.inreach = c["inreach"]
+  dst.imei_edit_time = int(c.get("imei_edit_time") or now_unix)
+  if c.get("imei"):
+    dst.imei = c["imei"]
 
 
 def preset_pb_to_dict(p: gdi_inreach_contacts_pb2.PresetMessage) -> dict[str, Any]:
@@ -201,8 +307,22 @@ def preset_pb_to_dict(p: gdi_inreach_contacts_pb2.PresetMessage) -> dict[str, An
     "type": "preset",
     "code": p.code if p.HasField("code") else None,
     "addresses": list(p.addresses),
+    "special_addresses": list(p.special_addresses),
     "text": p.text,
   }
+
+
+def fill_preset_pb(dst: gdi_inreach_contacts_pb2.PresetMessage, p: dict[str, Any]) -> None:
+  if p.get("code") is not None:
+    dst.code = int(p["code"])
+  for addr in p.get("addresses") or []:
+    a = str(addr).strip()
+    if a:
+      dst.addresses.append(a)
+  for sa in p.get("special_addresses") or []:
+    dst.special_addresses.append(int(sa))
+  if p.get("text") is not None:
+    dst.text = str(p["text"])
 
 
 def track_location_pb_to_dict(pt: gdi_core_pb2.Location) -> dict[str, Any]:

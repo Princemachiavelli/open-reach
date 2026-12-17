@@ -27,6 +27,16 @@ message SyncRequestInfo {
   optional ContactSyncDataType data_type = 4;
 }
 
+enum ContactSyncStatus {
+  SYNC_STATUS_OK = 1;
+  SYNC_STATUS_UP_TO_DATE = 2;
+  SYNC_STATUS_GENERIC_ERROR = 3;
+  SYNC_STATUS_BUSY = 4;
+  SYNC_STATUS_UNSUPPORTED_PROTOCOL_VERSION = 5;
+  SYNC_STATUS_UNSUPPORTED_DATA_TYPE = 6;
+  SYNC_STATUS_MISSING_INFO = 7;
+}
+
 message SyncRequest {
   optional SyncRequestInfo request_info = 1;
   optional uint32 ending_transaction_id = 2;
@@ -49,11 +59,22 @@ message SubscribeResponse {
   required uint32 status = 1;
 }
 
+message ContactUpdatedNotification {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool deleted = 2;
+}
+message TimestampUpdatedNotification {
+  optional fixed32 timestamp = 1;
+}
+
 message InReachContactSyncService {
   optional SyncRequest sync_request = 1;
   optional SyncResponse sync_response = 2;
   optional SubscribeRequest subscribe_request = 3;
   optional SubscribeResponse subscribe_response = 4;
+  optional ContactUpdatedNotification contact_updated_notification = 5;
+  optional TimestampUpdatedNotification presets_updated_notification = 6;
+  optional TimestampUpdatedNotification quicktexts_updated_notification = 7;
 }
 
 // GenericItemTransfer (Smart.31) Extension 102
@@ -89,11 +110,23 @@ message PresetMessage {
   optional string text = 4;
 }
 
+message ContactRef {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool deleted = 2;
+  optional bool read_only = 3;
+  optional fixed32 name_edit_time = 4;
+  optional fixed32 email_edit_time = 5;
+  optional fixed32 mobile_edit_time = 6;
+  optional fixed32 inreach_edit_time = 7;
+  optional fixed32 imei_edit_time = 8;
+}
+
 message QuickText {
   optional string text = 1;
 }
 
 message ContactSyncItemRef {
+  optional ContactRef contact_ref = 1;
   optional uint32 preset_code = 2;
   optional QuickText quick_text = 3;
 }

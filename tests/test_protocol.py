@@ -218,9 +218,123 @@ class TestCanonicalProtobufAndModels(unittest.TestCase):
         send_res = json.loads(send_raw)
         self.assertTrue(send_res["ok"])
         self.assertEqual(len(ctrl.state["messages"]), 3)
+
+        # Quick Texts edit endpoint
+        st, qt_raw = await fetch(
+          "/api/quick_texts",
+          method="POST",
+          body=json.dumps({"quick_texts": ["Made camp", "Heading down"]}).encode(),
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(qt_raw)["quick_texts"], ["Made camp", "Heading down"])
+        self.assertEqual(ctrl.state["quick_texts"], ["Made camp", "Heading down"])
+
+        # Presets edit endpoint
+        st, pr_raw = await fetch(
+          "/api/presets",
+          method="POST",
+          body=json.dumps({
+            "presets": [{"code": 1, "text": "Checking in", "addresses": ["+15559990000"]}]
+          }).encode(),
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(pr_raw)["presets"][0]["addresses"], ["+15559990000"])
+
+        # Contacts add/edit/delete endpoint
+        st, ct_raw = await fetch(
+          "/api/contacts",
+          method="POST",
+          body=json.dumps({
+            "contacts": [{"first_name": "Sam", "last_name": "Peak", "mobile": "+15558887777"}],
+            "deleted_uuids": ["00000000-0000-4000-8000-000000000101"],
+          }).encode(),
+        )
+        self.assertEqual(st, 200)
+        self.assertEqual(len(ctrl.state["contacts"]), 1)
+        self.assertEqual(ctrl.state["contacts"][0]["name"], "Sam Peak")
+        self.assertTrue(ctrl.state["contacts"][0]["uuid"])
+
+        # Mailbox check endpoint
+        st, mb_raw = await fetch("/api/mailbox_check", method="POST", body=b"{}")
+        self.assertEqual(st, 200)
+        self.assertTrue(json.loads(mb_raw)["ok"])
       finally:
         srv.close()
         await srv.wait_closed()
+
+    asyncio.run(_run())
+
+  def test_contact_sync_reverse_push_protocol(self) -> None:
+    try:
+      from openreach.client import InReachClient
+    except ImportError:
+      self.skipTest("bleak not installed in this Python env")
+
+    async def _run() -> None:
+      cli = InReachClient(target_id="MOCK")
+      sent_responses: list[gdi_smart_pb2.Smart] = []
+
+      async def fake_send_smart_response(_rid: int, msg: gdi_smart_pb2.Smart) -> None:
+        sent_responses.append(msg)
+
+      async def fake_request_smart(msg: gdi_smart_pb2.Smart, timeout: float = 4.0, label: str = "") -> gdi_smart_pb2.Smart:
+        sr = msg.inreach_contact_sync_service.sync_request
+        dtype = sr.request_info.data_type
+        # Simulate device replying OK then pulling via reverse GIT 31.3 -> 31.5 -> 31.11
+        async def _device_pull() -> None:
+          await asyncio.sleep(0.01)
+          # 1) Device sends ItemListRequest (31.3)
+          ilr_msg = gdi_smart_pb2.Smart()
+          ilr = ilr_msg.generic_item_transfer_service.item_list_request
+          ilr.max_item_ref_count = 10
+          ext = ilr.config.Extensions[gdi_inreach_contacts_pb2.contact_sync_config]
+          ext.request_info.CopyFrom(sr.request_info)
+          sent_responses.clear()
+          await cli._handle_device_protobuf(10, ilr_msg.SerializeToString())
+          lr = sent_responses[-1].generic_item_transfer_service.item_list_response
+          self.assertEqual(lr.status, gdi_generic_item_transfer_pb2.ITEM_LIST_SUCCESS)
+          sid = lr.session_id
+
+          # 2) For contacts & presets, device requests full data (31.5)
+          if dtype in (gdi_inreach_contacts_pb2.DATA_CONTACT, gdi_inreach_contacts_pb2.DATA_PRESET_MESSAGE):
+            idr_msg = gdi_smart_pb2.Smart()
+            idr = idr_msg.generic_item_transfer_service.item_data_request
+            idr.session_id = sid
+            idr.items.extend(lr.items)
+            await cli._handle_device_protobuf(11, idr_msg.SerializeToString())
+            dr = sent_responses[-1].generic_item_transfer_service.item_data_response
+            self.assertEqual(dr.status, gdi_generic_item_transfer_pb2.ITEM_DATA_SUCCESS)
+            self.assertGreater(len(dr.items), 0)
+
+          # 3) Device sends SessionCompletedNotification (31.11)
+          done_msg = gdi_smart_pb2.Smart()
+          done_msg.generic_item_transfer_service.session_completed_notification.session_id = sid
+          done_msg.generic_item_transfer_service.session_completed_notification.reason = gdi_generic_item_transfer_pb2.REASON_COMPLETE
+          await cli._handle_device_protobuf(12, done_msg.SerializeToString())
+
+        asyncio.create_task(_device_pull())
+        ok_resp = gdi_smart_pb2.Smart()
+        ok_resp.inreach_contact_sync_service.sync_response.status = gdi_inreach_contacts_pb2.SYNC_STATUS_OK
+        return ok_resp
+
+      cli.send_smart_response = fake_send_smart_response  # type: ignore[method-assign]
+      cli.request_smart = fake_request_smart  # type: ignore[method-assign]
+
+      r_qt = await cli.push_quick_texts(["On trail", "At camp"])
+      self.assertTrue(r_qt["ok"])
+      self.assertEqual(r_qt["pushed_count"], 2)
+
+      r_pr = await cli.push_presets([{"code": 1, "text": "Checking in", "addresses": ["+15551234567"]}])
+      self.assertTrue(r_pr["ok"])
+      self.assertEqual(r_pr["items_served"], 1)
+
+      r_ct = await cli.push_contacts(
+        [{"first_name": "Jane", "last_name": "Doe", "mobile": "+15551234567"}],
+        deleted_uuids=["00000000-0000-4000-8000-000000000999"],
+      )
+      self.assertTrue(r_ct["ok"])
+      self.assertEqual(r_ct["pushed_count"], 2)
+      self.assertEqual(r_ct["items_served"], 1)
 
     asyncio.run(_run())
 

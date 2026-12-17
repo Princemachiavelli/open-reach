@@ -19,6 +19,7 @@ from .models import (
   decode_mediums,
   decode_message_status,
   message_pb_to_dict,
+  normalize_contact_dict,
   uuid_pb_to_str,
 )
 from .pb import gdi_smart_pb2
@@ -318,7 +319,29 @@ INDEX_HTML = r"""<!DOCTYPE html>
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
   .card h3 { margin: 0 0 10px; font-size: 14px; color: var(--accent); }
+  .card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+  .card-hdr h3 { margin: 0; }
   .card-note { font-size: 12px; color: var(--muted); margin: -4px 0 10px; line-height: 1.4; }
+  .editor-box {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 10px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .editor-box.open { display: flex; }
+  .editor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .editor-box label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--muted); }
+  .editor-box input { width: 100%; min-width: 0; }
+  .editor-actions { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .inline-add { display: flex; gap: 6px; margin-bottom: 10px; }
+  .inline-add input { flex: 1; min-width: 0; }
+  .row-actions { display: flex; gap: 5px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+  button.danger-btn { color: var(--danger); border-color: rgba(248,113,113,.35); }
+  button.danger-btn:hover { border-color: var(--danger); background: rgba(248,113,113,.1); }
   .kv { display: grid; grid-template-columns: minmax(105px, 140px) 1fr; gap: 6px 10px; font-size: 13px; }
   .kv > div { min-width: 0; word-break: break-word; }
   .kv .k { color: var(--muted); }
@@ -499,13 +522,64 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <section id="view-contacts" class="view">
     <div class="scroll-view">
       <div class="grid">
-        <div class="card"><h3>Contacts</h3><div id="contacts-list"></div></div>
         <div class="card">
-          <h3>Check-In / Preset Messages</h3>
-          <div class="card-note">Read from device via <code>ext102</code>. Modern Garmin accounts use fixed-text Check-In Messages (recipients editable via Garmin); use Quick Texts or normal messages for custom text.</div>
+          <div class="card-hdr">
+            <h3>Contacts</h3>
+            <button id="btn-add-contact" class="sm" onclick="openContactEditor(-1)">+ Add Contact</button>
+          </div>
+          <div id="contact-editor" class="editor-box">
+            <strong id="ce-title" style="font-size:13px">Add Contact</strong>
+            <div class="editor-grid">
+              <label>First Name<input id="ce-first" placeholder="Jane"></label>
+              <label>Last Name<input id="ce-last" placeholder="Doe"></label>
+            </div>
+            <label>Organization<input id="ce-org" placeholder="Optional"></label>
+            <label>Mobile Phone<input id="ce-mobile" placeholder="+15551234567"></label>
+            <label>Email<input id="ce-email" placeholder="jane@example.com"></label>
+            <label>inReach Address<input id="ce-inreach" placeholder="user@inreach.garmin.com"></label>
+            <div class="editor-actions">
+              <button class="sm" onclick="closeContactEditor()">Cancel</button>
+              <button id="btn-save-contact" class="sm primary" onclick="saveContactEditor()">Save to inReach</button>
+            </div>
+          </div>
+          <div id="contacts-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <h3>Check-In / Preset Messages</h3>
+          </div>
+          <div class="card-note">Synced via <code>Smart.32</code> + <code>ext102</code>. On modern Garmin Check-In accounts, recipients apply over satellite while Check-In text for slots 1–3 is expanded by Garmin's server; use Quick Texts for custom wording.</div>
+          <div id="preset-editor" class="editor-box">
+            <strong id="pe-title" style="font-size:13px">Edit Preset</strong>
+            <label>Recipients (comma-separated phones, emails, or inReach)<input id="pe-addrs" placeholder="+15551234567, friend@example.com"></label>
+            <label>Message Text<input id="pe-text" placeholder="Checking in, everything is okay."></label>
+            <div class="editor-actions">
+              <button class="sm" onclick="closePresetEditor()">Cancel</button>
+              <button id="btn-save-preset" class="sm primary" onclick="savePresetEditor()">Save to inReach</button>
+            </div>
+          </div>
           <div id="presets-list"></div>
         </div>
-        <div class="card"><h3>Quick Texts</h3><div id="quicktexts-list"></div></div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <h3>Quick Texts</h3>
+          </div>
+          <div class="inline-add">
+            <input id="qt-new-input" placeholder="Add quick text (e.g. At camp, all good)…" onkeydown="if(event.key==='Enter')addQuickText()">
+            <button id="btn-add-qt" class="sm primary" onclick="addQuickText()">Add</button>
+          </div>
+          <div id="qt-editor" class="editor-box">
+            <strong style="font-size:13px">Edit Quick Text</strong>
+            <input id="qe-text" placeholder="Quick text message">
+            <div class="editor-actions">
+              <button class="sm" onclick="closeQtEditor()">Cancel</button>
+              <button id="btn-save-qt" class="sm primary" onclick="saveQtEditor()">Save to inReach</button>
+            </div>
+          </div>
+          <div id="quicktexts-list"></div>
+        </div>
       </div>
     </div>
   </section>
@@ -535,7 +609,13 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <section id="view-device" class="view">
     <div class="scroll-view">
       <div class="grid" style="margin-bottom:14px">
-        <div class="card"><h3>Device &amp; Account</h3><div id="dev-kv" class="kv"></div></div>
+        <div class="card">
+          <div class="card-hdr">
+            <h3>Device &amp; Account</h3>
+            <button id="btn-mbox" class="sm" onclick="doMailboxCheck()" disabled>Check Sat Mailbox</button>
+          </div>
+          <div id="dev-kv" class="kv"></div>
+        </div>
         <div class="card"><h3>Plan &amp; Usage</h3><div id="plan-kv" class="kv"></div></div>
         <div class="card"><h3>Weather Capabilities</h3><div id="weather-kv" class="kv"></div></div>
       </div>
@@ -551,6 +631,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <script>
 let STATE = null;
 let ACTIVE_THREAD = "__all__";
+let EDIT_CONTACT_IDX = null;
+let EDIT_PRESET_IDX = null;
+let EDIT_QT_IDX = null;
 const MOBILE_MQ = window.matchMedia("(max-width: 768px)");
 let BLE_DRAWER_USER_SET = false;
 
@@ -637,6 +720,9 @@ function render() {
   document.getElementById("btn-conn").textContent = conn ? "Disconnect" : "Connect";
   document.getElementById("btn-sync").disabled = !conn;
   document.getElementById("btn-send").disabled = !conn;
+  document.getElementById("btn-mbox").disabled = !conn;
+  document.getElementById("btn-add-contact").disabled = !conn;
+  document.getElementById("btn-add-qt").disabled = !conn;
 
   if (isMobile() && !BLE_DRAWER_USER_SET) {
     setBleDrawerCollapsed(!!conn);
@@ -723,32 +809,238 @@ function renderMessages() {
 }
 
 function renderContacts() {
+  const conn = !!STATE.connected;
   const qtSel = document.getElementById("qt-select");
   qtSel.innerHTML = `<option value="">Quick Text…</option>` +
     (STATE.quick_texts || []).map(q => `<option value="${esc(q)}">${esc(q)}</option>`).join("");
-  document.getElementById("contacts-list").innerHTML = (STATE.contacts || []).map(c => {
+
+  const contacts = STATE.contacts || [];
+  document.getElementById("contacts-list").innerHTML = contacts.map((c, idx) => {
     const addr = c.mobile || c.email || c.inreach || "";
+    const meta = [c.organization, c.mobile, c.email, c.inreach].filter(Boolean).join(" • ");
+    const dis = conn ? "" : "disabled";
+    const editBtns = c.read_only
+      ? `<span class="badge pend">Read-only</span>`
+      : `<button class="sm" ${dis} onclick="openContactEditor(${idx})">Edit</button>
+         <button class="sm danger-btn" ${dis} onclick="deleteContact(${idx})">×</button>`;
     return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc([c.mobile, c.email, c.inreach].filter(Boolean).join(" • "))}</div></div>
-      ${addr ? `<button class="sm" onclick="showTab('messages');selectThread('${esc(addr)}')">Message</button>` : ""}
+      <div class="list-row-main"><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(meta || "(no details)")}</div></div>
+      <div class="row-actions">
+        ${addr ? `<button class="sm" onclick="messageContact(${idx})">Msg</button>` : ""}
+        ${editBtns}
+      </div>
     </div>`;
   }).join("") || "<span style='color:var(--muted)'>No contacts loaded.</span>";
 
-  document.getElementById("presets-list").innerHTML = (STATE.presets || []).map(p =>
+  const presets = STATE.presets || [];
+  document.getElementById("presets-list").innerHTML = presets.map((p, idx) =>
     `<div class="list-row">
       <div class="list-row-main">
         <div><strong>[${esc(p.code)}]</strong> ${esc(p.text)}</div>
-        <div style="font-size:12px;color:var(--muted)">To: ${esc((p.addresses||[]).join(", "))}</div>
+        <div style="font-size:12px;color:var(--muted)">To: ${esc((p.addresses||[]).join(", ") || "(none)")}</div>
+      </div>
+      <div class="row-actions">
+        <button class="sm" ${conn ? "" : "disabled"} onclick="openPresetEditor(${idx})">Edit</button>
       </div>
     </div>`
   ).join("") || "<span style='color:var(--muted)'>No presets loaded.</span>";
 
-  document.getElementById("quicktexts-list").innerHTML = (STATE.quick_texts || []).map(q =>
+  const qts = STATE.quick_texts || [];
+  document.getElementById("quicktexts-list").innerHTML = qts.map((q, idx) =>
     `<div class="list-row">
       <span class="list-row-main">${esc(q)}</span>
-      <button class="sm" onclick="showTab('messages');document.getElementById('send-text').value='${esc(q)}';updateCharCount()">Use</button>
+      <div class="row-actions">
+        <button class="sm" onclick="useQuickText(${idx})">Use</button>
+        <button class="sm" ${conn ? "" : "disabled"} onclick="openQtEditor(${idx})">Edit</button>
+        <button class="sm danger-btn" ${conn ? "" : "disabled"} onclick="deleteQuickText(${idx})">×</button>
+      </div>
     </div>`
   ).join("") || "<span style='color:var(--muted)'>No quick texts loaded.</span>";
+}
+
+function messageContact(idx) {
+  const c = (STATE?.contacts || [])[idx];
+  if (!c) return;
+  const addr = c.mobile || c.email || c.inreach || "";
+  if (!addr) return;
+  showTab("messages");
+  selectThread(addr);
+}
+
+function useQuickText(idx) {
+  const q = (STATE?.quick_texts || [])[idx];
+  if (q == null) return;
+  showTab("messages");
+  document.getElementById("send-text").value = q;
+  updateCharCount();
+}
+
+function openContactEditor(idx) {
+  EDIT_CONTACT_IDX = idx;
+  const c = idx >= 0 ? (STATE?.contacts || [])[idx] : null;
+  document.getElementById("ce-title").textContent = c ? "Edit Contact" : "Add Contact";
+  document.getElementById("ce-first").value = c ? (c.first_name || (!c.last_name ? c.name : "")) : "";
+  document.getElementById("ce-last").value = c?.last_name || "";
+  document.getElementById("ce-org").value = c?.organization || "";
+  document.getElementById("ce-mobile").value = c?.mobile || "";
+  document.getElementById("ce-email").value = c?.email || "";
+  document.getElementById("ce-inreach").value = c?.inreach || "";
+  document.getElementById("contact-editor").classList.add("open");
+  document.getElementById("ce-first").focus();
+}
+
+function closeContactEditor() {
+  EDIT_CONTACT_IDX = null;
+  document.getElementById("contact-editor").classList.remove("open");
+}
+
+async function saveContactEditor() {
+  const first_name = document.getElementById("ce-first").value.trim();
+  const last_name = document.getElementById("ce-last").value.trim();
+  const organization = document.getElementById("ce-org").value.trim();
+  const mobile = document.getElementById("ce-mobile").value.trim();
+  const email = document.getElementById("ce-email").value.trim();
+  const inreach = document.getElementById("ce-inreach").value.trim();
+  if (!first_name && !last_name && !organization) { toast("Enter a name or organization"); return; }
+  if (!mobile && !email && !inreach) { toast("Enter at least one phone, email, or inReach address"); return; }
+
+  const list = (STATE?.contacts || []).map(c => ({ ...c }));
+  const now = Math.floor(Date.now() / 1000);
+  if (EDIT_CONTACT_IDX != null && EDIT_CONTACT_IDX >= 0 && list[EDIT_CONTACT_IDX]) {
+    const prev = list[EDIT_CONTACT_IDX];
+    list[EDIT_CONTACT_IDX] = {
+      ...prev,
+      first_name, last_name, organization, mobile, email, inreach,
+      name: `${first_name} ${last_name}`.trim() || organization,
+      name_edit_time: now, email_edit_time: now, mobile_edit_time: now, inreach_edit_time: now,
+    };
+  } else {
+    list.push({
+      first_name, last_name, organization, mobile, email, inreach,
+      name: `${first_name} ${last_name}`.trim() || organization,
+      name_edit_time: now, email_edit_time: now, mobile_edit_time: now, inreach_edit_time: now,
+    });
+  }
+  toast("Pushing contacts to inReach…");
+  try {
+    await api("/api/contacts", "POST", { contacts: list, deleted_uuids: [] });
+    closeContactEditor();
+    toast("Contacts saved to inReach!");
+    await refreshState();
+  } catch (e) { toast("Contact sync failed: " + e.message); }
+}
+
+async function deleteContact(idx) {
+  const list = (STATE?.contacts || []).map(c => ({ ...c }));
+  const target = list[idx];
+  if (!target) return;
+  if (!confirm(`Delete contact "${target.name}" from inReach?`)) return;
+  list.splice(idx, 1);
+  const deleted_uuids = target.uuid ? [target.uuid] : [];
+  toast("Deleting contact on inReach…");
+  try {
+    await api("/api/contacts", "POST", { contacts: list, deleted_uuids });
+    if (EDIT_CONTACT_IDX === idx) closeContactEditor();
+    toast("Contact deleted from inReach!");
+    await refreshState();
+  } catch (e) { toast("Delete failed: " + e.message); }
+}
+
+function openPresetEditor(idx) {
+  const p = (STATE?.presets || [])[idx];
+  if (!p) return;
+  EDIT_PRESET_IDX = idx;
+  document.getElementById("pe-title").textContent = `Edit Preset [${p.code}]`;
+  document.getElementById("pe-addrs").value = (p.addresses || []).join(", ");
+  document.getElementById("pe-text").value = p.text || "";
+  document.getElementById("preset-editor").classList.add("open");
+  document.getElementById("pe-addrs").focus();
+}
+
+function closePresetEditor() {
+  EDIT_PRESET_IDX = null;
+  document.getElementById("preset-editor").classList.remove("open");
+}
+
+async function savePresetEditor() {
+  if (EDIT_PRESET_IDX == null) return;
+  const presets = (STATE?.presets || []).map(p => ({ ...p, addresses: [...(p.addresses || [])] }));
+  const target = presets[EDIT_PRESET_IDX];
+  if (!target) return;
+  target.addresses = document.getElementById("pe-addrs").value.split(",").map(s => s.trim()).filter(Boolean);
+  target.text = document.getElementById("pe-text").value.trim();
+  toast("Pushing presets to inReach…");
+  try {
+    await api("/api/presets", "POST", { presets });
+    closePresetEditor();
+    toast("Presets saved to inReach!");
+    await refreshState();
+  } catch (e) { toast("Preset sync failed: " + e.message); }
+}
+
+async function addQuickText() {
+  const inp = document.getElementById("qt-new-input");
+  const val = inp.value.trim();
+  if (!val) { toast("Enter quick text"); return; }
+  const qts = [...(STATE?.quick_texts || []), val];
+  toast("Pushing quick texts to inReach…");
+  try {
+    await api("/api/quick_texts", "POST", { quick_texts: qts });
+    inp.value = "";
+    toast("Quick text added to inReach!");
+    await refreshState();
+  } catch (e) { toast("Quick text sync failed: " + e.message); }
+}
+
+function openQtEditor(idx) {
+  const val = (STATE?.quick_texts || [])[idx];
+  if (val == null) return;
+  EDIT_QT_IDX = idx;
+  document.getElementById("qe-text").value = val;
+  document.getElementById("qt-editor").classList.add("open");
+  document.getElementById("qe-text").focus();
+}
+
+function closeQtEditor() {
+  EDIT_QT_IDX = null;
+  document.getElementById("qt-editor").classList.remove("open");
+}
+
+async function saveQtEditor() {
+  if (EDIT_QT_IDX == null) return;
+  const val = document.getElementById("qe-text").value.trim();
+  if (!val) { toast("Quick text cannot be empty"); return; }
+  const qts = [...(STATE?.quick_texts || [])];
+  qts[EDIT_QT_IDX] = val;
+  toast("Pushing quick texts to inReach…");
+  try {
+    await api("/api/quick_texts", "POST", { quick_texts: qts });
+    closeQtEditor();
+    toast("Quick texts saved to inReach!");
+    await refreshState();
+  } catch (e) { toast("Quick text sync failed: " + e.message); }
+}
+
+async function deleteQuickText(idx) {
+  const qts = [...(STATE?.quick_texts || [])];
+  if (idx < 0 || idx >= qts.length) return;
+  qts.splice(idx, 1);
+  toast("Updating quick texts on inReach…");
+  try {
+    await api("/api/quick_texts", "POST", { quick_texts: qts });
+    if (EDIT_QT_IDX === idx) closeQtEditor();
+    toast("Quick text removed from inReach!");
+    await refreshState();
+  } catch (e) { toast("Quick text sync failed: " + e.message); }
+}
+
+async function doMailboxCheck() {
+  toast("Triggering satellite mailbox check…");
+  try {
+    await api("/api/mailbox_check", "POST", {});
+    toast("Satellite mailbox check triggered");
+    await refreshState();
+  } catch (e) { toast("Mailbox check failed: " + e.message); }
 }
 
 function renderTracks() {
@@ -926,6 +1218,8 @@ class WebAppController:
         "transports": ["SBD", "PHONE"],
         "inreach_address": "demo@inreach.garmin.com",
         "messenger_phone": "+15550001111",
+        "mailbox_check_status": "NOT_CHECKING",
+        "last_mailbox_check": fmt_ts(now - 900),
         "sos_status": "OFF",
       },
       "plan": {
@@ -943,8 +1237,32 @@ class WebAppController:
         "sync_forecast_types": ["BASIC", "PREMIUM", "MARINE"],
       },
       "contacts": [
-        {"type": "contact", "name": "Jane Doe", "mobile": "+15551234567", "email": "jane@example.com", "inreach": None},
-        {"type": "contact", "name": "Alex Trail", "mobile": None, "email": None, "inreach": "alex@inreach.garmin.com"},
+        {
+          "type": "contact",
+          "uuid": "00000000-0000-4000-8000-000000000101",
+          "read_only": False,
+          "name": "Jane Doe",
+          "first_name": "Jane",
+          "last_name": "Doe",
+          "organization": "",
+          "mobile": "+15551234567",
+          "email": "jane@example.com",
+          "inreach": "",
+          "imei": "",
+        },
+        {
+          "type": "contact",
+          "uuid": "00000000-0000-4000-8000-000000000102",
+          "read_only": False,
+          "name": "Alex Trail",
+          "first_name": "Alex",
+          "last_name": "Trail",
+          "organization": "",
+          "mobile": "",
+          "email": "",
+          "inreach": "alex@inreach.garmin.com",
+          "imei": "",
+        },
       ],
       "presets": [
         {"type": "preset", "code": 1, "text": "Checking in, everything is okay.", "addresses": ["+15551234567"]},
@@ -1130,6 +1448,87 @@ class WebAppController:
         self._log_event(f"Queued outbound message to {to} (uuid={res['uuid']}, supplyLocation={include_location})")
       return res
 
+  async def save_quick_texts(self, quick_texts: list[str]) -> dict[str, Any]:
+    cleaned = [str(q).strip() for q in quick_texts if str(q).strip()]
+    if self.demo:
+      self.state["quick_texts"] = cleaned
+      self._log_event(f"[DEMO] Saved {len(cleaned)} quick text(s)")
+      return {"ok": True, "quick_texts": cleaned}
+    async with self._lock:
+      if not self.client or not self.client.is_connected:
+        raise RuntimeError("Not connected")
+      res = await self.client.push_quick_texts(cleaned)
+      if not res.get("ok"):
+        raise RuntimeError(res.get("error") or f"Push quick texts failed: {res}")
+      c_data = await self.client.read_contacts_presets_quicktexts(limit=50)
+      self.state["quick_texts"] = c_data["quick_texts"]
+      self._log_event(f"Pushed {len(cleaned)} quick text(s) to inReach (device now has {len(c_data['quick_texts'])})")
+      return {**res, "quick_texts": self.state["quick_texts"]}
+
+  async def save_presets(self, presets: list[dict[str, Any]]) -> dict[str, Any]:
+    cleaned: list[dict[str, Any]] = []
+    for idx, p in enumerate(presets, 1):
+      cleaned.append({
+        "type": "preset",
+        "code": int(p.get("code") if p.get("code") is not None else idx),
+        "addresses": [str(a).strip() for a in (p.get("addresses") or []) if str(a).strip()],
+        "special_addresses": [int(sa) for sa in (p.get("special_addresses") or [])],
+        "text": str(p.get("text") or "").strip(),
+      })
+    if self.demo:
+      self.state["presets"] = cleaned
+      self._log_event(f"[DEMO] Saved {len(cleaned)} preset(s)")
+      return {"ok": True, "presets": cleaned}
+    async with self._lock:
+      if not self.client or not self.client.is_connected:
+        raise RuntimeError("Not connected")
+      res = await self.client.push_presets(cleaned)
+      if not res.get("ok"):
+        raise RuntimeError(res.get("error") or f"Push presets failed: {res}")
+      c_data = await self.client.read_contacts_presets_quicktexts(limit=50)
+      self.state["presets"] = c_data["presets"]
+      self._log_event(f"Pushed {len(cleaned)} preset(s) to inReach (device now has {len(c_data['presets'])})")
+      return {**res, "presets": self.state["presets"]}
+
+  async def save_contacts(
+    self,
+    contacts: list[dict[str, Any]],
+    deleted_uuids: list[str] | None = None,
+  ) -> dict[str, Any]:
+    now = int(time.time())
+    normalized = [normalize_contact_dict(c, now) for c in contacts]
+    del_list = [str(u).strip() for u in (deleted_uuids or []) if str(u).strip()]
+    if self.demo:
+      self.state["contacts"] = normalized
+      self._log_event(f"[DEMO] Saved {len(normalized)} contact(s) ({len(del_list)} deleted)")
+      return {"ok": True, "contacts": normalized}
+    async with self._lock:
+      if not self.client or not self.client.is_connected:
+        raise RuntimeError("Not connected")
+      res = await self.client.push_contacts(normalized, deleted_uuids=del_list)
+      if not res.get("ok"):
+        raise RuntimeError(res.get("error") or f"Push contacts failed: {res}")
+      c_data = await self.client.read_contacts_presets_quicktexts(limit=50)
+      self.state["contacts"] = c_data["contacts"]
+      self._log_event(f"Pushed {len(normalized)} contact(s) to inReach (device now has {len(c_data['contacts'])})")
+      return {**res, "contacts": self.state["contacts"]}
+
+  async def mailbox_check(self) -> dict[str, Any]:
+    if self.demo:
+      self.state["device"]["mailbox_check_status"] = "CHECKING"
+      self.state["device"]["last_mailbox_check"] = fmt_ts(int(time.time()))
+      self._log_event("[DEMO] Triggered satellite mailbox check (29.5)")
+      return {"ok": True, "status": 1}
+    async with self._lock:
+      if not self.client or not self.client.is_connected:
+        raise RuntimeError("Not connected")
+      res = await self.client.trigger_mailbox_check()
+      if not res.get("ok"):
+        raise RuntimeError(res.get("error") or f"Mailbox check failed: {res}")
+      self.state["device"] = await self.client.get_device_account_info()
+      self._log_event(f"Triggered satellite mailbox check (29.5 -> status={res.get('status')})")
+      return res
+
   def tracks_to_gpx(self) -> str:
     pts = [p for p in self.state.get("tracks", []) if p.get("lat") is not None and p.get("lon") is not None]
     trkpts = []
@@ -1239,6 +1638,24 @@ async def create_web_server(
           str(payload.get("text", "")).strip(),
           include_location=bool(payload.get("include_location", True)),
         )
+        await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
+      elif method == "POST" and path == "/api/quick_texts":
+        payload = json.loads(body_bytes or b"{}")
+        res = await ctrl.save_quick_texts(list(payload.get("quick_texts") or []))
+        await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
+      elif method == "POST" and path == "/api/presets":
+        payload = json.loads(body_bytes or b"{}")
+        res = await ctrl.save_presets(list(payload.get("presets") or []))
+        await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
+      elif method == "POST" and path == "/api/contacts":
+        payload = json.loads(body_bytes or b"{}")
+        res = await ctrl.save_contacts(
+          list(payload.get("contacts") or []),
+          deleted_uuids=list(payload.get("deleted_uuids") or []),
+        )
+        await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
+      elif method == "POST" and path == "/api/mailbox_check":
+        res = await ctrl.mailbox_check()
         await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
       else:
         await _send_http(writer, 404, "application/json", json.dumps({"error": f"not found: {path}"}).encode("utf-8"))
