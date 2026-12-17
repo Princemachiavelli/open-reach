@@ -802,6 +802,32 @@ class InReachClient:
       "supply_location": include_location,
     }
 
+  async def send_preset(self, preset_code: int, include_location: bool = True) -> dict[str, Any]:
+    """Queue a Check-In / Preset message (codes 1..3) via Smart.29 -> field 9 (Message.preset_mesg_id)."""
+    now_unix = int(time.time())
+    req = gdi_smart_pb2.Smart()
+    msg = req.inreach_messaging_service.send_message_request.message
+    u_str = fill_garmin_msg_uuid(msg.uuid, now_unix)
+    msg.is_ota_uuid = True
+    msg.preset_mesg_id = int(preset_code)
+    tm = msg.text_mesg
+    tm.create_time = now_unix
+    if include_location:
+      tm.supply_location = True
+
+    resp = await self.request_smart(req, timeout=6.0, label=f"Messaging.SendPreset(code={preset_code})")
+    if not resp or not resp.inreach_messaging_service.HasField("send_message_response"):
+      return {"ok": False, "error": "no response"}
+    r = resp.inreach_messaging_service.send_message_response
+    return {
+      "ok": r.status == 1,
+      "status": r.status,
+      "preset_code": int(preset_code),
+      "uuid": uuid_pb_to_str(r.uuid) if r.HasField("uuid") else u_str,
+      "sent_unix": now_unix,
+      "supply_location": include_location,
+    }
+
   async def trigger_mailbox_check(self) -> dict[str, Any]:
     """Trigger an Iridium satellite mailbox check via Smart.29 -> field 5."""
     req = gdi_smart_pb2.Smart()

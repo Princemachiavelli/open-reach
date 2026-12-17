@@ -548,8 +548,9 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <div class="card">
           <div class="card-hdr">
             <h3>Check-In / Preset Messages</h3>
+            <label class="gps-toggle"><input id="preset-gps" type="checkbox" checked> Include GPS</label>
           </div>
-          <div class="card-note">Synced via <code>Smart.32</code> + <code>ext102</code>. On modern Garmin Check-In accounts, recipients apply over satellite while Check-In text for slots 1–3 is expanded by Garmin's server; use Quick Texts for custom wording.</div>
+          <div class="card-note">Tap <strong>Send</strong> to transmit a Check-In via satellite (<code>Smart.29</code> <code>preset_mesg_id</code>). On modern Garmin Check-In accounts, recipients apply over satellite while Check-In text for slots 1–3 is expanded by Garmin's server.</div>
           <div id="preset-editor" class="editor-box">
             <strong id="pe-title" style="font-size:13px">Edit Preset</strong>
             <label>Recipients (comma-separated phones, emails, or inReach)<input id="pe-addrs" placeholder="+15551234567, friend@example.com"></label>
@@ -819,15 +820,13 @@ function renderContacts() {
     const addr = c.mobile || c.email || c.inreach || "";
     const meta = [c.organization, c.mobile, c.email, c.inreach].filter(Boolean).join(" • ");
     const dis = conn ? "" : "disabled";
-    const editBtns = c.read_only
-      ? `<span class="badge pend">Read-only</span>`
-      : `<button class="sm" ${dis} onclick="openContactEditor(${idx})">Edit</button>
-         <button class="sm danger-btn" ${dis} onclick="deleteContact(${idx})">×</button>`;
+    const roTag = c.read_only ? ` <span class="badge pend" title="Locked on device buttons (Garmin Explore synced); editable via BLE host">Device RO</span>` : "";
     return `<div class="list-row">
-      <div class="list-row-main"><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(meta || "(no details)")}</div></div>
+      <div class="list-row-main"><strong>${esc(c.name)}</strong>${roTag}<div style="font-size:12px;color:var(--muted)">${esc(meta || "(no details)")}</div></div>
       <div class="row-actions">
         ${addr ? `<button class="sm" onclick="messageContact(${idx})">Msg</button>` : ""}
-        ${editBtns}
+        <button class="sm" ${dis} onclick="openContactEditor(${idx})">Edit</button>
+        <button class="sm danger-btn" ${dis} onclick="deleteContact(${idx})">×</button>
       </div>
     </div>`;
   }).join("") || "<span style='color:var(--muted)'>No contacts loaded.</span>";
@@ -840,6 +839,7 @@ function renderContacts() {
         <div style="font-size:12px;color:var(--muted)">To: ${esc((p.addresses||[]).join(", ") || "(none)")}</div>
       </div>
       <div class="row-actions">
+        <button class="sm primary" ${conn ? "" : "disabled"} onclick="sendPreset(${idx})">Send</button>
         <button class="sm" ${conn ? "" : "disabled"} onclick="openPresetEditor(${idx})">Edit</button>
       </div>
     </div>`
@@ -910,6 +910,7 @@ async function saveContactEditor() {
     const prev = list[EDIT_CONTACT_IDX];
     list[EDIT_CONTACT_IDX] = {
       ...prev,
+      read_only: false,
       first_name, last_name, organization, mobile, email, inreach,
       name: `${first_name} ${last_name}`.trim() || organization,
       name_edit_time: now, email_edit_time: now, mobile_edit_time: now, inreach_edit_time: now,
@@ -960,6 +961,20 @@ function openPresetEditor(idx) {
 function closePresetEditor() {
   EDIT_PRESET_IDX = null;
   document.getElementById("preset-editor").classList.remove("open");
+}
+
+async function sendPreset(idx) {
+  const p = (STATE?.presets || [])[idx];
+  if (!p) return;
+  const include_location = document.getElementById("preset-gps").checked;
+  const toStr = (p.addresses || []).join(", ") || "(preset recipients)";
+  if (!confirm(`Send Check-In [${p.code}] "${p.text}" to ${toStr}${include_location ? " with GPS" : ""}?`)) return;
+  toast(`Queueing Check-In [${p.code}] via inReach…`);
+  try {
+    const res = await api("/api/send_preset", "POST", { code: p.code, include_location });
+    toast(`Check-In [${p.code}] queued! UUID: ${(res.uuid || "").slice(0, 8)}`);
+    await refreshState();
+  } catch (e) { toast("Check-In failed: " + e.message); }
 }
 
 async function savePresetEditor() {
@@ -1448,6 +1463,59 @@ class WebAppController:
         self._log_event(f"Queued outbound message to {to} (uuid={res['uuid']}, supplyLocation={include_location})")
       return res
 
+  async def send_preset(self, code: int, include_location: bool = True) -> dict[str, Any]:
+    preset_obj = next((p for p in self.state.get("presets", []) if int(p.get("code") or 0) == int(code)), None)
+    p_text = preset_obj["text"] if preset_obj else f"Check-In [{code}]"
+    p_addrs = preset_obj.get("addresses", []) if preset_obj else []
+    primary_addr = ", ".join(p_addrs) if p_addrs else f"Preset #{code}"
+
+    if self.demo:
+      now = int(time.time())
+      u = str(uuid_mod.uuid4())
+      self.state["messages"].append({
+        "uuid": u,
+        "direction": "OUTBOUND",
+        "msg_type": "PRESET",
+        "preset_mesg_id": int(code),
+        "address": primary_addr,
+        "text": p_text,
+        "created": fmt_ts(now),
+        "created_unix": now,
+        "modified": fmt_ts(now),
+        "state": "PENDING",
+        "transport": "NONE",
+        "lat": 37.7749 if include_location else None,
+        "lon": -122.4194 if include_location else None,
+        "alt_m": 420.5 if include_location else None,
+      })
+      self._log_event(f"[DEMO] Queued Check-In [{code}] (supplyLocation={include_location})")
+      return {"ok": True, "status": 1, "preset_code": int(code), "uuid": u}
+    async with self._lock:
+      if not self.client or not self.client.is_connected:
+        raise RuntimeError("Not connected")
+      res = await self.client.send_preset(int(code), include_location=include_location)
+      if not res.get("ok"):
+        raise RuntimeError(res.get("error") or f"Send preset failed (status={res.get('status')})")
+      now = res["sent_unix"]
+      self.state["messages"].append({
+        "uuid": res["uuid"],
+        "direction": "OUTBOUND",
+        "msg_type": "PRESET",
+        "preset_mesg_id": int(code),
+        "address": primary_addr,
+        "text": p_text,
+        "created": fmt_ts(now),
+        "created_unix": now,
+        "modified": fmt_ts(now),
+        "state": "PENDING",
+        "transport": "NONE",
+        "lat": None,
+        "lon": None,
+        "alt_m": None,
+      })
+      self._log_event(f"Queued Check-In [{code}] (uuid={res['uuid']}, supplyLocation={include_location})")
+      return res
+
   async def save_quick_texts(self, quick_texts: list[str]) -> dict[str, Any]:
     cleaned = [str(q).strip() for q in quick_texts if str(q).strip()]
     if self.demo:
@@ -1636,6 +1704,13 @@ async def create_web_server(
         res = await ctrl.send_message(
           str(payload.get("to", "")).strip(),
           str(payload.get("text", "")).strip(),
+          include_location=bool(payload.get("include_location", True)),
+        )
+        await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))
+      elif method == "POST" and path == "/api/send_preset":
+        payload = json.loads(body_bytes or b"{}")
+        res = await ctrl.send_preset(
+          int(payload["code"]),
           include_location=bool(payload.get("include_location", True)),
         )
         await _send_http(writer, 200, "application/json", json.dumps(res).encode("utf-8"))

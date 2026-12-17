@@ -258,6 +258,18 @@ class TestCanonicalProtobufAndModels(unittest.TestCase):
         st, mb_raw = await fetch("/api/mailbox_check", method="POST", body=b"{}")
         self.assertEqual(st, 200)
         self.assertTrue(json.loads(mb_raw)["ok"])
+
+        # Send Check-In / Preset endpoint
+        st, sp_raw = await fetch(
+          "/api/send_preset",
+          method="POST",
+          body=json.dumps({"code": 1, "include_location": True}).encode(),
+        )
+        self.assertEqual(st, 200)
+        sp_res = json.loads(sp_raw)
+        self.assertTrue(sp_res["ok"])
+        self.assertEqual(sp_res["preset_code"], 1)
+        self.assertEqual(ctrl.state["messages"][-1]["preset_mesg_id"], 1)
       finally:
         srv.close()
         await srv.wait_closed()

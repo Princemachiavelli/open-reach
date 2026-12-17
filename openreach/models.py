@@ -177,7 +177,8 @@ def message_pb_to_dict(msg: gdi_inreach_messaging_pb2.Message) -> dict[str, Any]
   return {
     "uuid": uuid_pb_to_str(msg.uuid),
     "direction": direction,
-    "msg_type": TEXT_MSG_TYPE_NAMES.get(tm.type, str(tm.type)) if (tm and tm.HasField("type")) else None,
+    "msg_type": TEXT_MSG_TYPE_NAMES.get(tm.type, str(tm.type)) if (tm and tm.HasField("type")) else ("PRESET" if msg.HasField("preset_mesg_id") else None),
+    "preset_mesg_id": msg.preset_mesg_id if msg.HasField("preset_mesg_id") else None,
     "address": primary_addr,
     "addresses": addrs,
     "text": tm.text if tm else "",

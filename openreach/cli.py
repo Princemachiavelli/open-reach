@@ -187,6 +187,21 @@ async def cmd_send(args: argparse.Namespace) -> None:
       await asyncio.sleep(args.wait)
 
 
+async def cmd_preset(args: argparse.Namespace) -> None:
+  async with InReachClient(args.id, verbose=args.verbose) as dev:
+    include_loc = not args.no_location
+    res = await dev.send_preset(args.code, include_location=include_loc)
+    if args.json:
+      print(json.dumps(res, indent=2))
+    else:
+      print(f"SendPreset({args.code}) -> ok={res['ok']} status={res.get('status')} uuid={res.get('uuid')}")
+    if args.wait > 0 and res.get("ok"):
+      dev.on_smart_event = _print_smart_event
+      await dev.subscribe_messaging()
+      print(f"Waiting {args.wait}s for delivery updates...", flush=True)
+      await asyncio.sleep(args.wait)
+
+
 async def cmd_ui(args: argparse.Namespace) -> None:
   await run_web_ui(
     target_id=args.id,
@@ -232,6 +247,11 @@ def main() -> None:
   p_snd.add_argument("--no-location", action="store_true", help="Do not request device GPS (supplyLocation=false)")
   p_snd.add_argument("--wait", type=int, default=5, help="Seconds to watch for status updates after queueing")
 
+  p_pre = sub.add_parser("preset", help="Queue a Check-In / Preset message (1..3) via the inReach")
+  p_pre.add_argument("code", type=int, help="Preset / Check-In code (e.g. 1, 2, or 3)")
+  p_pre.add_argument("--no-location", action="store_true", help="Do not request device GPS (supplyLocation=false)")
+  p_pre.add_argument("--wait", type=int, default=5, help="Seconds to watch for status updates after queueing")
+
   p_ui = sub.add_parser("ui", help="Launch local Web UI dashboard (http://127.0.0.1:8765)")
   p_ui.add_argument("--host", default="127.0.0.1")
   p_ui.add_argument("--port", type=int, default=8765)
@@ -249,6 +269,7 @@ def main() -> None:
     "weather": cmd_weather,
     "listen": cmd_listen,
     "send": cmd_send,
+    "preset": cmd_preset,
     "ui": cmd_ui,
   }
   try:
