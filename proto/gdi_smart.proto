@@ -1,0 +1,40 @@
+syntax = "proto2";
+
+package openreach.gdi;
+
+import "gdi_connectiq_http.proto";
+import "gdi_data_transfer.proto";
+import "gdi_device_status.proto";
+import "gdi_core.proto";
+import "gdi_generic_item_transfer.proto";
+import "gdi_inreach_messaging.proto";
+import "gdi_inreach_tracking.proto";
+import "gdi_inreach_contacts.proto";
+import "gdi_inreach_weather.proto";
+import "gdi_realtime_settings.proto";
+import "gdi_file_access.proto";
+import "gdi_inreach_aux.proto";
+
+// Root protobuf envelope transmitted inside GFDI 5043 (PROTOBUF_REQUEST)
+// and GFDI 5044 (PROTOBUF_RESPONSE). Covers all 16 GDI.Proto.Smart services
+// present in Garmin Messenger.
+message Smart {
+  optional openreach.gdi.http.ConnectIQHTTPService connectiq_http_service = 2;
+  optional openreach.gdi.datatransfer.DataTransferService data_transfer_service = 7;
+  optional openreach.gdi.devicestatus.DeviceStatusService device_status_service = 8;
+  optional openreach.gdi.core.CoreService core_service = 13;
+  optional openreach.gdi.tracking.InReachTrackingService inreach_tracking_service = 28;
+  optional openreach.gdi.messaging.InReachMessagingService inreach_messaging_service = 29;
+  optional openreach.gdi.git.GenericItemTransferService generic_item_transfer_service = 31;
+  optional openreach.gdi.contacts.InReachContactSyncService inreach_contact_sync_service = 32;
+  optional openreach.gdi.weather.InReachWeatherService inreach_weather_service = 34;
+  optional openreach.gdi.realtimesettings.RealtimeSettingsService realtime_settings_service = 42;
+  optional openreach.gdi.fileaccess.FileAccessService file_access_service = 43;
+  optional openreach.gdi.aux.InReachConfigurationService inreach_configuration_service = 50;
+  optional openreach.gdi.aux.MessengerOnDeviceService messenger_on_device_service = 53;
+  optional openreach.gdi.aux.InReachCallsService inreach_calls_service = 68;
+  optional openreach.gdi.aux.ConnectedDevicesReportingService connected_devices_reporting_service = 77;
+  optional openreach.gdi.aux.InReachChatEventSyncService inreach_chat_event_sync_service = 93;
+
+  extensions 1, 3 to 6, 9 to 12, 14 to 27, 30, 33, 35 to 41, 44 to 49, 51 to 52, 54 to 67, 69 to 76, 78 to 92, 94 to 199;
+}

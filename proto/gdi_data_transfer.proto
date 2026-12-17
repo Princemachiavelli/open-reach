@@ -1,0 +1,81 @@
+syntax = "proto2";
+
+package openreach.gdi.datatransfer;
+
+import "gdi_data_types.proto";
+
+enum DownloadStatus {
+  DOWNLOAD_UNKNOWN = 0;
+  DOWNLOAD_SUCCESS = 1;
+  DOWNLOAD_INVALID_ID = 2;
+  DOWNLOAD_INVALID_OFFSET = 3;
+}
+
+enum UploadStatus {
+  UPLOAD_UNKNOWN = 0;
+  UPLOAD_SUCCESS = 1;
+  UPLOAD_INVALID_ID = 2;
+  UPLOAD_INVALID_OFFSET = 3;
+  UPLOAD_SIZE_MISMATCH = 4;
+  UPLOAD_ABORT = 5;
+}
+
+message DataDownloadRequest {
+  required uint32 id = 1;
+  required uint32 offset = 2;
+  optional uint32 max_chunk_size = 3;
+}
+
+message DataDownloadResponse {
+  required DownloadStatus status = 1;
+  required uint32 id = 2;
+  required uint32 offset = 3;
+  optional bytes payload = 4;
+}
+
+message InitiateDataUploadRequest {
+  required uint32 id = 1;
+}
+
+message InitiateDataUploadResponse {
+  required uint32 id = 1;
+  required uint32 status = 2; // 1=OK, 2=INVALID_ID
+}
+
+message DataUploadRequest {
+  required uint32 id = 1;
+  required uint32 offset = 2;
+  required bytes payload = 3;
+}
+
+message DataUploadResponse {
+  required uint32 id = 1;
+  required UploadStatus status = 2;
+}
+
+message DataUploadCanceledNotification {
+  required uint32 id = 1;
+}
+
+message FileAccessItemRequest {
+  optional uint32 data_xfer_id = 1;
+  optional uint32 expected_latency = 2; // 0=STANDARD, 1=SOON, 2=IMMEDIATE, 3=DURING_ACTIVITY
+}
+
+message FileAccessItemResponse {
+  optional uint32 status = 1;
+  optional uint32 data_xfer_id = 2;
+  optional openreach.gdi.datatypes.UUID file_access_item_uid = 3;
+}
+
+message DataTransferService {
+  optional DataDownloadRequest data_download_request = 1;
+  optional DataDownloadResponse data_download_response = 2;
+  optional InitiateDataUploadRequest initiate_data_upload_request = 3;
+  optional InitiateDataUploadResponse initiate_data_upload_response = 4;
+  optional DataUploadRequest data_upload_request = 5;
+  optional DataUploadResponse data_upload_response = 6;
+  optional DataUploadCanceledNotification data_upload_canceled_notification = 7;
+  optional FileAccessItemRequest file_access_item_request = 8;
+  optional FileAccessItemResponse file_access_item_response = 9;
+}

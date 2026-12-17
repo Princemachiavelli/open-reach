@@ -1,0 +1,29 @@
+syntax = "proto2";
+
+package openreach.gdi.datatypes;
+
+message UUID {
+  required fixed64 most_significant = 1;
+  required fixed64 least_significant = 2;
+}
+
+// Semicircle coordinates (ZigZag sint32): degrees = value * (180.0 / 2^31)
+message ScPoint {
+  required sint32 lat = 1;
+  required sint32 lon = 2;
+}
+
+message Locale {
+  required string language_code = 1;
+  optional string country_code = 2;
+}
+
+enum GpsFix {
+  FORCE_NO_SOLUTION = 1;
+  NO_SOLUTION = 2;
+  DEAD_RECKONING = 3;
+  TWO_D = 4;
+  THREE_D = 5;
+  TWO_D_DIFFERENTIAL = 6;
+  THREE_D_DIFFERENTIAL = 7;
+}

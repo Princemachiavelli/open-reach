@@ -1,0 +1,76 @@
+syntax = "proto2";
+
+package openreach.gdi.http;
+
+enum HttpMethod {
+  HTTP_METHOD_UNKNOWN = 0;
+  GET = 1;
+  PUT = 2;
+  POST = 3;
+  DELETE = 4;
+  PATCH = 5;
+  HEAD = 6;
+}
+
+enum RawResourceStatus {
+  RAW_STATUS_UNKNOWN = 0;
+  RAW_STATUS_OK = 100;
+  RAW_STATUS_TIMEOUT = 200;
+  RAW_STATUS_FILE_TOO_LARGE = 300;
+  RAW_STATUS_DATA_TRANSFER_FAILURE = 400;
+  RAW_STATUS_DECRYPTION_FAILURE = 500;
+}
+
+message KeyValue {
+  required string key = 1;
+  required string value = 2;
+}
+
+message DataXferRef {
+  required uint32 id = 1;
+  required uint32 size = 2;
+}
+
+message FormPart {
+  optional string name = 1;
+  optional string filename = 2;
+  optional string content_type = 3;
+  optional bytes resource_data = 4;
+  optional DataXferRef xfer_data = 5;
+}
+
+// AES-128-GCM encrypted payload using the 16-byte key negotiated via
+// CoreService.FeatureCapabilitiesRequest extension 13.
+message EncryptedRequest {
+  optional bytes cipher_text = 1;
+  optional bytes iv = 2;
+  optional bytes tag = 3;
+}
+
+message RawResourceRequest {
+  required string url = 1;
+  optional uint32 max_size = 2;
+  optional HttpMethod method = 3;
+  optional string body = 4;
+  repeated KeyValue headers = 5;
+  optional bool use_data_xfer = 6;
+  optional bytes raw_body = 7;
+  repeated FormPart forms = 8;
+  optional int32 connection_timeout_seconds = 9;
+  optional int32 read_timeout_seconds = 10;
+  optional EncryptedRequest encrypted_request = 11;
+}
+
+message RawResourceResponse {
+  optional RawResourceStatus status = 1;
+  optional int32 http_status_code = 2;
+  optional bytes resource_data = 3;
+  optional DataXferRef xfer_data = 4;
+  repeated KeyValue headers = 5;
+}
+
+message ConnectIQHTTPService {
+  optional RawResourceRequest raw_resource_request = 5;
+  optional RawResourceResponse raw_resource_response = 6;
+  extensions 1 to 4, 7 to 20;
+}

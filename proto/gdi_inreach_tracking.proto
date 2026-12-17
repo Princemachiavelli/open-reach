@@ -1,0 +1,153 @@
+syntax = "proto2";
+
+package openreach.gdi.tracking;
+
+import "gdi_data_types.proto";
+import "gdi_core.proto";
+import "gdi_generic_item_transfer.proto";
+
+enum TrackingState {
+  TRACKING_STATE_OFF = 1;
+  TRACKING_STATE_NORMAL = 2;
+  TRACKING_STATE_EMERGENCY = 3;
+}
+
+enum TrackingSetting {
+  MOVING_INTERVAL = 1;
+  RESTING_INTERVAL = 2;
+  RESTING_DISTANCE = 3;
+}
+
+enum TrackingSpecialValue {
+  MOVING_INTERVAL_OFF = 1;
+  RESTING_INTERVAL_SAME_AS_MOVING = 2;
+  RESTING_DISTANCE_OFF = 3;
+}
+
+enum TrackingPointType {
+  TRACKING_POINT_TYPE_UNKNOWN = 0;
+  TRACKING_POINT_START = 1;
+  TRACKING_POINT_NORMAL = 2;
+  TRACKING_POINT_STOP = 3;
+}
+
+enum TrackingPointStatus {
+  TRACKING_POINT_STATUS_UNKNOWN = 0;
+  TRACKING_POINT_FAILED = 1;
+  TRACKING_POINT_PENDING = 2;
+  TRACKING_POINT_COMPLETE = 3;
+}
+
+message UintListValue {
+  required TrackingSetting setting = 1;
+  optional uint32 value = 2;
+  optional TrackingSpecialValue special = 3;
+}
+
+message TrackingSettings {
+  required uint32 settings_version = 1;
+  repeated UintListValue uint_list_values = 2;
+}
+
+message TrackingSessionInfo {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional fixed32 start_time = 2;
+  optional fixed32 last_sent_timestamp = 3;
+  optional bool send_pending = 4;
+  optional float total_distance_m = 5;
+}
+
+message TrackingStateRequest {}
+
+message TrackingStateResponse {
+  required uint32 status = 1;
+  optional TrackingState tracking = 2;
+  optional TrackingSettings settings = 3;
+  optional openreach.gdi.datatypes.UUID session_uuid = 4;
+  optional TrackingSessionInfo session_info = 5;
+}
+
+message StartTrackingRequest {
+  optional string publisher_type = 1;
+}
+message StartTrackingResponse {
+  required uint32 status = 1;
+}
+
+message StopTrackingRequest {}
+message StopTrackingResponse {
+  required uint32 status = 1;
+}
+
+message TrackingSubscribeRequest {
+  optional bool want_status = 1;
+  optional bool want_legal_values_changed = 2;
+  optional bool want_session = 3;
+  optional bool want_point = 4;
+}
+message TrackingSubscribeResponse {
+  required uint32 status = 1;
+}
+
+message TrackingStatusNotification {
+  required TrackingState tracking = 1;
+  optional TrackingSettings settings = 2;
+  optional openreach.gdi.datatypes.UUID session_uuid = 3;
+}
+
+message TrackingSessionNotification {
+  optional TrackingSessionInfo session_info = 1;
+}
+
+message TrackingPointNotification {
+  repeated openreach.gdi.core.Location points = 1;
+}
+
+message InReachTrackingService {
+  optional TrackingStateRequest tracking_state_request = 1;
+  optional TrackingStateResponse tracking_state_response = 2;
+  optional StartTrackingRequest start_tracking_request = 3;
+  optional StartTrackingResponse start_tracking_response = 4;
+  optional StopTrackingRequest stop_tracking_request = 5;
+  optional StopTrackingResponse stop_tracking_response = 6;
+  optional TrackingSubscribeRequest tracking_subscribe_request = 13;
+  optional TrackingSubscribeResponse tracking_subscribe_response = 14;
+  optional TrackingStatusNotification tracking_status_notification = 15;
+  optional TrackingSessionNotification tracking_session_notification = 17;
+  optional TrackingPointNotification tracking_point_notification = 18;
+}
+
+// GenericItemTransfer (Smart.31) Extension 101 + Core.Location Extension 1000
+message PointDateRange {
+  optional fixed32 date_begin = 1;
+  optional fixed32 date_end = 2;
+  optional uint32 point_limit = 3;
+  optional openreach.gdi.datatypes.UUID session_uuid = 4;
+}
+
+message TrackingDataTypeConfig {
+  optional PointDateRange point_date_range = 1;
+}
+
+message TrackingItemData {
+  optional openreach.gdi.core.Location tracking_point = 1;
+}
+
+message TrackingLocationMetadata {
+  optional TrackingState state = 1;
+  optional TrackingPointType type = 2;
+  optional TrackingPointStatus status = 3;
+}
+
+extend openreach.gdi.git.DataTypeConfig {
+  optional TrackingDataTypeConfig tracking_config = 101;
+}
+extend openreach.gdi.git.GenericItemReference {
+  optional TrackingItemData tracking_ref = 101;
+}
+extend openreach.gdi.git.GenericItemData {
+  optional TrackingItemData tracking_data = 101;
+}
+extend openreach.gdi.core.Location {
+  optional TrackingLocationMetadata tracking_metadata = 1000;
+}

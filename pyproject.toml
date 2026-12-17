@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "open-reach"
+version = "0.1.0"
+description = "Clean-room protocol documentation, canonical protobuf schemas, Python BLE library, CLI, and local Web UI for Garmin inReach devices"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+  "bleak>=0.22",
+  "protobuf>=5.0",
+]
+
+[project.scripts]
+open-reach = "openreach.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["openreach*"]

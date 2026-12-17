@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Decode Apple PacketLogger (.pklg) captures of Garmin inReach BLE traffic.
+
+Parses Apple .pklg v2 records -> HCI ACL -> L2CAP ATT -> Garmin Multi-Link / MLR ->
+COBS -> GFDI -> recursive GDI.Proto.Smart protobuf output. Requires only Python 3.10+ stdlib.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import struct
+import sys
+from collections import Counter, defaultdict
+from typing import Any
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+  sys.path.insert(0, ROOT)
+
+from openreach.framing import ML_SERVICES, cobs_decode, decode_mlr_header, parse_gfdi_frame
+from openreach.protobuf import SMART_SERVICES, pb_format, pb_try_parse
+
+ML_CTRL_NAMES = {
+  0x00: "REGISTER_REQ",
+  0x01: "REGISTER_RESP",
+  0x02: "UNREGISTER_REQ",
+  0x03: "UNREGISTER_RESP",
+  0x04: "UNKNOWN_HANDLE",
+  0x05: "CLOSE_ALL_REQ",
+  0x06: "CLOSE_ALL_RESP",
+  0xFF: "ERROR",
+}
+
+
+def iter_pklg(path: str):
+  with open(path, "rb") as f:
+    data = f.read()
+  pos = 0
+  n = len(data)
+  while pos + 4 <= n:
+    rec_len = struct.unpack_from("<I", data, pos)[0]
+    pos += 4
+    if pos + rec_len > n or rec_len < 9:
+      break
+    ts_sec, ts_usec, ptype = struct.unpack_from("<IIB", data, pos)
+    payload = data[pos + 9:pos + rec_len]
+    pos += rec_len
+    yield ts_sec + ts_usec / 1e6, ptype, payload
+
+
+class StreamReassembler:
+  """Reassembles MLR or unreliable ML chunks into COBS -> GFDI frames."""
+
+  def __init__(self, label: str):
+    self.label = label
+    self.mlr_next_seq: dict[int, int | None] = defaultdict(lambda: None)
+    self.cobs_buf: dict[int, bytearray] = defaultdict(bytearray)
+
+  def feed(self, ts: float, direction: str, raw: bytes, reliable_handles: set[int]) -> list[tuple[float, str, dict[str, Any]]]:
+    if not raw:
+      return []
+    b0 = raw[0]
+    if b0 == 0x00:
+      return [(ts, direction, {"kind": "ml_ctrl", "raw": raw})]
+
+    if b0 & 0x80:
+      if len(raw) < 2:
+        return []
+      h, _req_num, seq_num = decode_mlr_header(raw)
+      payload = raw[2:]
+      if not payload:
+        return []
+      expected = self.mlr_next_seq[h]
+      if expected is None or seq_num == expected:
+        self.mlr_next_seq[h] = (seq_num + 1) & 0x3F
+      else:
+        diff = (seq_num - expected) & 0x3F
+        if diff >= 32:
+          return []
+        self.mlr_next_seq[h] = (seq_num + 1) & 0x3F
+      return self._feed_cobs(ts, direction, h, payload)
+
+    h = b0
+    if h in reliable_handles:
+      return self._feed_cobs(ts, direction, h, raw[1:])
+    return [(ts, direction, {"kind": "ml_other", "handle": h, "raw": raw})]
+
+  def _feed_cobs(self, ts: float, direction: str, h: int, chunk: bytes) -> list[tuple[float, str, dict[str, Any]]]:
+    out = []
+    buf = self.cobs_buf[h]
+    for b in chunk:
+      if b == 0:
+        if buf:
+          try:
+            decoded = cobs_decode(bytes(buf))
+            out.append((ts, direction, {"kind": "gfdi", "parsed": parse_gfdi_frame(decoded)}))
+          except Exception as exc:
+            out.append((ts, direction, {"kind": "cobs_err", "err": str(exc), "raw": bytes(buf)}))
+          buf.clear()
+      else:
+        buf.append(b)
+    return out
+
+
+def main() -> None:
+  ap = argparse.ArgumentParser(description=__doc__)
+  ap.add_argument("pklg", help="Path to Apple PacketLogger (.pklg) capture file")
+  ap.add_argument("--summary-only", action="store_true", help="Print ATT handle summary only")
+  ap.add_argument("--filter-svc", type=int, nargs="*", help="Only print Smart protobufs matching these service IDs")
+  args = ap.parse_args()
+
+  acl_bufs: dict[Any, Any] = {}
+  acl_expected: dict[tuple[int, int], int] = {}
+  att_events: list[tuple[float, str, int, int, int, bytes]] = []
+  handle_counts: Counter[tuple[int, str, int, int]] = Counter()
+  ptype_counts: Counter[int] = Counter()
+
+  for ts, ptype, payload in iter_pklg(args.pklg):
+    ptype_counts[ptype] += 1
+    if ptype not in (0x02, 0x03) or len(payload) < 4:
+      continue
+    direction = "PHONE->DEV" if ptype == 0x02 else "DEV->PHONE"
+    hdr, acl_len = struct.unpack_from("<HH", payload, 0)
+    conn_handle = hdr & 0x0FFF
+    pb = (hdr >> 12) & 0x03
+    acl_data = payload[4:4 + acl_len]
+    key = (ptype, conn_handle)
+
+    if pb in (0x00, 0x02):
+      if len(acl_data) < 4:
+        continue
+      l2_len, cid = struct.unpack_from("<HH", acl_data, 0)
+      acl_bufs[key] = bytearray(acl_data[4:])
+      acl_expected[key] = l2_len
+      acl_bufs[(ptype, conn_handle, "cid")] = cid
+    elif pb == 0x01:
+      if key not in acl_bufs:
+        continue
+      acl_bufs[key].extend(acl_data)
+    else:
+      continue
+
+    if len(acl_bufs[key]) >= acl_expected[key]:
+      pdu = bytes(acl_bufs.pop(key)[:acl_expected.pop(key)])
+      cid = acl_bufs.pop((ptype, conn_handle, "cid"), None)
+      if cid == 0x0004 and len(pdu) >= 3:
+        opcode = pdu[0]
+        if opcode in (0x12, 0x52, 0x1B, 0x1D):
+          att_handle = struct.unpack_from("<H", pdu, 1)[0]
+          val = pdu[3:]
+          handle_counts[(conn_handle, direction, opcode, att_handle)] += 1
+          att_events.append((ts, direction, conn_handle, opcode, att_handle, val))
+
+  print("=== PacketLogger Summary ===")
+  print("Record types:", {hex(k): v for k, v in sorted(ptype_counts.items())})
+  print("\nATT Write/Notify Handle Counts:")
+  for (ch, d, op, ah), cnt in handle_counts.most_common(30):
+    print(f"  conn=0x{ch:04X} {d:10s} op=0x{op:02X} handle=0x{ah:04X}: {cnt} pkts")
+
+  if args.summary_only:
+    return
+
+  ml_conns: set[int] = set()
+  ml_att_handles: set[int] = set()
+  for _ts, _d, ch, _op, ah, val in att_events:
+    if len(val) >= 12 and val[0] == 0x00 and val[1] in (0x00, 0x01, 0x05, 0x06):
+      ml_conns.add(ch)
+      ml_att_handles.add(ah)
+
+  if not ml_conns:
+    ml_conns = {ch for (ch, _, _, ah) in handle_counts if 0x000E <= ah <= 0x0022}
+
+  tx_streams: dict[tuple[int, int], StreamReassembler] = {}
+  rx_streams: dict[tuple[int, int], StreamReassembler] = {}
+  reliable_handles: dict[tuple[int, int], set[int]] = defaultdict(set)
+  pb_reasm: dict[tuple[str, int], bytearray] = {}
+
+  def pipe_of(ah: int) -> int | None:
+    if ah in (0x0011, 0x0012, 0x0014, 0x0015):
+      return 0
+    if ah in (0x0016, 0x0017, 0x0019, 0x001A):
+      return 1
+    if ah in (0x001B, 0x001C, 0x001E, 0x001F):
+      return 2
+    if ah in ml_att_handles:
+      return ah
+    return None
+
+  print("\n=== Decoded Garmin Multi-Link / GFDI / Protobuf Transcript ===")
+  t0 = att_events[0][0] if att_events else 0.0
+
+  for ts, d, ch, _op, ah, val in att_events:
+    if ch not in ml_conns:
+      continue
+    pipe = pipe_of(ah)
+    if pipe is None:
+      continue
+    pkey = (ch, pipe)
+    stream = (tx_streams if d == "PHONE->DEV" else rx_streams).setdefault(pkey, StreamReassembler(f"{ch}:{pipe}:{d}"))
+    for ets, ed, ev in stream.feed(ts, d, val, reliable_handles[pkey]):
+      dt = ets - t0
+      kind = ev["kind"]
+      if kind == "ml_ctrl":
+        r = ev["raw"]
+        ctype = r[1] if len(r) > 1 else -1
+        cname = ML_CTRL_NAMES.get(ctype, f"0x{ctype:02X}")
+        extra = ""
+        if ctype == 0x00 and len(r) >= 13:
+          svc = struct.unpack_from("<H", r, 10)[0]
+          extra = f" svc={svc}({ML_SERVICES.get(svc, '?')}) req_rel={r[12]}"
+        elif ctype == 0x01 and len(r) >= 14:
+          svc = struct.unpack_from("<H", r, 10)[0]
+          st, h = r[12], r[13]
+          rel = r[14] if len(r) > 14 else 0
+          extra = f" svc={svc}({ML_SERVICES.get(svc, '?')}) st={st} handle=0x{h:02X} rel={rel}"
+          if st == 0 and svc == 1:
+            reliable_handles[pkey].add(h)
+            if rel:
+              reliable_handles[pkey].add(h & 0x07)
+            for sdict in (tx_streams, rx_streams):
+              if pkey in sdict:
+                sdict[pkey].mlr_next_seq[h & 0x07] = None
+                sdict[pkey].cobs_buf[h & 0x07].clear()
+        print(f"[{dt:7.3f}s] P{pipe} {ed:10s} ML_CTRL {cname}{extra}  [{r.hex(' ')}]")
+      elif kind == "ml_other":
+        print(f"[{dt:7.3f}s] P{pipe} {ed:10s} ML(h=0x{ev['handle']:02X}) [{ev['raw'].hex(' ')}]")
+      elif kind == "cobs_err":
+        print(f"[{dt:7.3f}s] P{pipe} {ed:10s} COBS_ERR {ev['err']} [{ev['raw'].hex(' ')}]")
+      elif kind == "gfdi":
+        p = ev["parsed"]
+        mtype = p.get("msg_type")
+        mname = p.get("msg_name")
+        crc_ok = p.get("crc_ok")
+        pl: bytes = p.get("payload", b"")
+        if mtype == 5000:
+          if len(pl) >= 3:
+            orig_t, st = struct.unpack_from("<HB", pl, 0)
+            if st != 0 or (orig_t not in (5043, 5044, 5050) and len(pl) > 3):
+              print(f"[{dt:7.3f}s] P{pipe} {ed:10s} GFDI 5000 (RESP to {orig_t} st={st}) extra=[{pl[3:].hex(' ')}]")
+          continue
+        if mtype in (5043, 5044) and len(pl) >= 14:
+          rid, data_off, total_len, chunk_len = struct.unpack_from("<HIII", pl, 0)
+          chunk = pl[14:14 + chunk_len]
+          if data_off == 0 and total_len == chunk_len:
+            full = chunk
+          else:
+            rkey = (ed, rid)
+            buf = pb_reasm.setdefault(rkey, bytearray(total_len))
+            buf[data_off:data_off + len(chunk)] = chunk
+            if data_off + len(chunk) < total_len:
+              continue
+            full = bytes(pb_reasm.pop(rkey))
+          top = pb_try_parse(full) or []
+          svc_ids = [fnum for fnum, _, _ in top]
+          if args.filter_svc and not any(s in args.filter_svc for s in svc_ids):
+            continue
+          svc_names = [f"{s}:{SMART_SERVICES.get(s, '?')}" for s in svc_ids]
+          print(f"\n[{dt:7.3f}s] P{pipe} {ed:10s} GFDI {mtype} ({mname}) #{rid} ({len(full)}B) crc={crc_ok} svcs={svc_names}")
+          print(pb_format(full, indent=4, top_level=True))
+          print(f"    raw_hex: {full.hex(' ')}")
+        else:
+          print(f"[{dt:7.3f}s] P{pipe} {ed:10s} GFDI {mtype} ({mname}) crc={crc_ok} [{pl.hex(' ')}]")
+
+
+if __name__ == "__main__":
+  main()

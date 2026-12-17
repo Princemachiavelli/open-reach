@@ -1,0 +1,490 @@
+syntax = "proto2";
+
+package openreach.gdi.messaging;
+
+import "gdi_data_types.proto";
+import "gdi_generic_item_transfer.proto";
+
+// ===========================================================================
+// Enums & Bitmasks
+// ===========================================================================
+
+enum TextMessageType {
+  CASUAL = 1;
+  EMERGENCY = 2;
+  CASUAL_MAPSHARE_SUFFIX = 3;
+  CASUAL_REFERENCE_POINT = 4;
+  INFO = 5;
+}
+
+enum GroupType {
+  POST = 1;
+  GROUP = 2;
+}
+
+enum InfoType {
+  UNKNOWN_INFO_TYPE = 0;
+  EMERGENCY_CONFIRMED = 1;
+  EMERGENCY_CANCELED = 2;
+  SAR_CONTACT_ADDED_SOS_ONLY = 3;
+  SAR_CONTACT_REMOVED = 4;
+  SAR_CONTACT_REMOVED_SOS_ONLY = 5;
+}
+
+enum EmergencySessionStatus {
+  EMERGENCY_NOT_AVAILABLE = 1;
+  EMERGENCY_OFF = 2;
+  EMERGENCY_DECLARED = 3;
+  EMERGENCY_CONFIRMED_STATUS = 4;
+  EMERGENCY_ATTEMPTING_TO_CANCEL = 5;
+  EMERGENCY_CANCELED_STATUS = 6;
+}
+
+enum ActivationStatus {
+  ACTIVATION_UNKNOWN = 0;
+  ACTIVATION_INACTIVE = 1;
+  ACTIVATION_ACTIVE = 2;
+  ACTIVATION_ACTIVE_BYPASSED = 3;
+  ACTIVATION_SUSPENDED = 4;
+  ACTIVATION_ACTIVE_SOS_ONLY = 5;
+}
+
+enum TransportType {
+  UNKNOWN_TRANSPORT_TYPE = 0;
+  TRANSPORT_SBD = 1;
+  TRANSPORT_IMT = 2;
+  TRANSPORT_NTN = 3;
+  TRANSPORT_LTE = 4;
+  TRANSPORT_PHONE = 5;
+  TRANSPORT_WIFI = 6;
+}
+
+enum MailboxCheckStatus {
+  MAILBOX_CHECKING = 1;
+  MAILBOX_NOT_CHECKING = 2;
+}
+
+enum MessageQueryType {
+  ALL_MESSAGES = 1;
+  READ_STATUS_UPDATED = 2;
+}
+
+enum AttachmentType {
+  UNKNOWN_ATTACHMENT = 0;
+  PICTURE = 1;
+  VOICE = 2;
+}
+
+enum AttachmentFormat {
+  UNKNOWN_FORMAT = 0;
+  AVIF = 1;
+  OPUS = 2;
+}
+
+enum AttachmentQuality {
+  UNKNOWN_QUALITY = 0;
+  SATELLITE_PREVIEW = 1;
+  SATELLITE_STANDARD = 2;
+  INTERNET_STANDARD = 3;
+  WEARABLE_STANDARD = 4;
+}
+
+// ===========================================================================
+// Core Messaging & Emergency (SOS) Data Structures
+// ===========================================================================
+
+message AttachmentFile {
+  optional AttachmentFormat format = 1;
+  optional AttachmentQuality quality = 2;
+  optional openreach.gdi.datatypes.UUID uuid = 3;
+  optional uint32 size = 4;
+}
+
+message Attachment {
+  required AttachmentType type = 1;
+  optional openreach.gdi.datatypes.UUID uuid = 2;
+  repeated AttachmentFile files = 3;
+}
+
+message ExtraText {
+  optional uint32 type = 1; // 1 = VOICE_TRANSCRIPTION
+  optional string text = 2;
+}
+
+message TextMessage {
+  optional TextMessageType type = 1;
+  optional openreach.gdi.datatypes.UUID emergency_session_uuid = 2;
+  repeated string addresses = 3;
+  optional uint32 special_addresses = 4; // bitmask: 1=MAPSHARE, 2=FACEBOOK, 4=TWITTER, 8=INSTAGRAM
+  optional string text = 5;
+  optional fixed32 create_time = 6;
+  optional openreach.gdi.datatypes.GpsFix gps_fix = 7;
+  optional openreach.gdi.datatypes.ScPoint location = 8;
+  optional float altitude = 9;
+  optional float course = 10;
+  optional float speed = 11;
+  optional fixed32 modified_time = 12;
+  optional bool supply_location = 13; // true = device attaches its own GPS fix
+  repeated uint32 unresolved_addresses = 14;
+  optional fixed32 received_time = 15;
+  optional GroupType group_type = 16;
+  optional string sender_address = 17;
+  optional uint32 unresolved_sender_address = 18;
+  optional uint32 exclusive_address = 19;
+  optional Attachment attachment = 20;
+  repeated ExtraText extra_text = 21;
+  optional uint32 group_index = 22;
+  optional uint32 fragment_index = 23;
+  optional InfoType info_type = 24;
+  optional uint64 sent_time = 25;
+}
+
+message BinaryMessage {
+  required uint32 type = 1;
+  optional bytes binary_data = 2;
+  optional fixed32 create_time = 3;
+  optional fixed32 modified_time = 4;
+  optional fixed32 received_time = 5;
+  optional uint64 sent_time = 6;
+}
+
+message Message {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool received = 2;      // true = INBOUND, false = OUTBOUND
+  optional uint32 status = 3;      // bitmask: 1=UNREAD, 2=NOT_SENT, 4=CANCELED
+  optional TextMessage text_mesg = 4;
+  optional BinaryMessage binary_mesg = 5;
+  optional uint32 preset_mesg_id = 6;
+  optional uint64 mtmsn = 7;
+  optional uint32 mediums = 8;     // bitmask: 1=SATELLITE, 2=INTERNET
+  optional bool encrypted = 9;
+  optional bool is_ota_uuid = 10;
+  optional uint64 unit_id = 11;
+}
+
+message MessageMetadata {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool received = 2;
+  optional uint32 status = 3;
+  optional bool has_location = 4;
+  optional fixed32 modified_time = 5;
+  optional TextMessageType text_type = 6;
+  optional uint32 binary_type = 7;
+  optional uint64 mtmsn = 8;
+  optional uint32 mediums = 9;
+  optional bool encrypted = 10;
+  optional Attachment attachment = 11;
+  optional bool is_ota_uuid = 12;
+  optional uint64 unit_id = 13;
+  optional uint64 sent_time = 14;
+}
+
+message SarContact {
+  optional string address = 1;
+}
+
+message EmergencySession {
+  required EmergencySessionStatus status = 1;
+  optional openreach.gdi.datatypes.UUID session_uuid = 2;
+  repeated SarContact sar_contacts = 3;
+}
+
+// ===========================================================================
+// RPC Messages
+// ===========================================================================
+
+message Capabilities {
+  optional uint32 inreach_capabilities = 1;
+  optional uint32 messaging_capabilities = 2;
+  optional uint32 address_capabilities = 3;
+  optional uint32 special_address_capabilities = 4;
+  optional uint32 max_casual_mesg_size = 5;
+  optional uint32 max_emergency_mesg_size = 6;
+  optional uint32 max_binary_mesg_size = 7;
+  optional uint32 min_iris_support_version = 8;
+  optional uint32 max_iris_support_version = 9;
+  optional uint32 addresses_size_allowance = 10;
+  optional uint32 exclusive_address_capabilities = 11;
+  optional uint32 max_casual_addresses_size = 13;
+  optional uint32 iris_service_capabilities = 15;
+  optional uint32 endpoint_type = 18; // 1=APP, 2=DEVICE
+}
+
+message CapabilitiesRequest {
+  optional Capabilities capabilities = 1;
+}
+message CapabilitiesResponse {
+  optional Capabilities capabilities = 1;
+}
+
+message MessagingStatusRequest {
+  optional string friendly_name = 1;
+  optional openreach.gdi.datatypes.UUID hermes_instance_id = 2;
+  optional openreach.gdi.datatypes.UUID iris_instance_id = 3;
+  optional string inreach_imei = 4;
+  optional uint64 unit_id = 5;
+  optional string phone_number = 6;
+  optional openreach.gdi.datatypes.Locale locale = 7;
+}
+
+message ProductVersion {
+  required uint32 major = 1;
+  required uint32 minor = 2;
+  required uint32 subminor = 3;
+}
+
+message MessagingStatusResponse {
+  required uint32 messaging_status = 1; // 1=OK
+  optional MailboxCheckStatus mailbox_check_status = 2;
+  optional fixed32 last_mailbox_check = 3;
+  optional EmergencySession emergency_session = 4;
+  optional string inreach_imei = 5;
+  optional ActivationStatus activation_status = 6;
+  optional openreach.gdi.datatypes.UUID customer_uuid = 7;
+  optional string inreach_address = 8;
+  optional uint32 protocol = 9;
+  optional bool protocol_encryption_enabled = 10;
+  optional string phone_number = 11;
+  optional openreach.gdi.datatypes.UUID hermes_instance_id = 12;
+  optional openreach.gdi.datatypes.UUID iris_instance_id = 13;
+  optional uint32 iris_environment = 14;
+  optional uint32 iris_status = 15;
+  repeated TransportType transports = 16;
+  optional string friendly_name = 17;
+  optional uint64 unit_id = 18;
+  repeated TransportType disabled_transports = 19;
+  optional uint32 inreach_library_version = 20;
+  optional ProductVersion inreach_product_version = 21;
+}
+
+message MailboxCheckRequest {}
+message MailboxCheckResponse {
+  required uint32 status = 1; // 1=OK
+}
+
+message MessageSizeRequest {
+  required TextMessageType type = 1;
+  repeated string addresses = 2;
+  optional uint32 special_addresses = 3;
+  optional string text = 4;
+  repeated uint32 unresolved_addresses = 5;
+  optional GroupType group_type = 6;
+  optional uint32 exclusive_address = 7;
+  optional Attachment attachment = 8;
+}
+
+message MessageSizeResponse {
+  required uint32 status = 1; // 1=OK
+  optional uint32 max_size = 2;
+  optional uint32 size = 3;
+  optional uint32 max_attachment_size = 4;
+  optional uint32 max_addresses_size = 5;
+  optional uint32 addresses_size = 6;
+}
+
+message SendMessageRequest {
+  required Message message = 1;
+}
+
+message SendMessageResponse {
+  required uint32 status = 1; // 1=OK
+  optional openreach.gdi.datatypes.UUID uuid = 2;
+}
+
+message DeleteMessageRequest {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+}
+message DeleteMessageResponse {
+  required uint32 status = 1;
+}
+
+// CAUTION: declare = true triggers a real SOS emergency with Garmin Response!
+// Documented from static analysis strictly for protocol completeness.
+message SendEmergencyMessageRequest {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional TextMessage text_mesg = 2;
+  optional string app_info = 3;
+  optional bool declare = 4;
+}
+
+message SendEmergencyMessageResponse {
+  required uint32 status = 1;
+  optional openreach.gdi.datatypes.UUID uuid = 2;
+}
+
+message CancelEmergencyMessagingRequest {
+  required openreach.gdi.datatypes.UUID session_uuid = 1;
+}
+
+message CancelEmergencyMessagingResponse {
+  required uint32 status = 1; // 1=OK, 2=GENERIC_ERROR, 3=SESSION_MISMATCH
+}
+
+message MessagingSubscribeRequest {
+  optional bool want_mailbox_check_status = 1;
+  optional bool want_message_status = 2;
+  optional bool want_message_received = 3;
+  optional bool want_emergency_message_status = 4;
+  optional bool want_activation_status = 5;
+  optional bool want_attachment_transfer = 6;
+  optional bool want_activation_step = 7;
+  optional bool want_plan_info = 8;
+  optional bool want_delete_all = 9;
+  optional bool want_messaging_status = 10;
+  optional bool want_plan_change = 11;
+  optional bool want_plan_price_info = 12;
+}
+
+message MessagingSubscribeResponse {
+  required uint32 status = 1;
+}
+
+message MailboxCheckStatusNotification {
+  optional MailboxCheckStatus status = 1;
+  optional fixed32 last_mailbox_check = 2;
+}
+
+message MessageStatusNotification {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  required uint32 status = 2; // bitmask: 0=done, 1=UNREAD, 2=NOT_SENT, 4=CANCELED
+  optional openreach.gdi.datatypes.GpsFix gps_fix = 3;
+  optional openreach.gdi.datatypes.ScPoint location = 4;
+  optional float altitude = 5;
+  optional float course = 6;
+  optional float speed = 7;
+  optional uint32 mediums = 8; // bitmask: 1=SATELLITE, 2=INTERNET
+  optional fixed32 modified_time = 9;
+  optional bool encrypted = 11;
+  optional Attachment attachment = 12;
+  optional uint64 unit_id = 13;
+  optional uint64 sent_time = 14;
+}
+
+message MessageReceivedNotification {
+  required Message mesg = 1;
+}
+
+message EmergencyMessagingStatusNotification {
+  required EmergencySession session = 1;
+}
+
+message PlanInfo {
+  optional fixed32 time = 1;
+  optional fixed32 plan_change_time = 2;
+  optional uint32 plan_id = 3;
+  optional string plan_name = 4;
+  optional openreach.gdi.datatypes.UUID customer_uuid = 5;
+  optional uint32 billing_day_of_month = 6;
+  optional bool byte_based = 7;
+  optional uint32 tracking_interval_sec_free = 8;
+  optional uint32 text_message_limit = 9;
+  optional uint32 preset_limit = 10;
+  optional uint32 track_point_limit = 11;
+  optional uint32 media_limit = 12;
+  optional bool unreliable_emergency_service = 13;
+}
+
+message DataUsage {
+  optional fixed32 time = 1;
+  optional uint32 bytes_used = 2;
+  optional uint32 text_messages_used = 3;
+  optional uint32 presets_used = 4;
+  optional uint32 track_points_used = 5;
+  optional uint32 media_messages_used = 6;
+}
+
+message PlanInfoRequest {
+  required bool include_data_usage = 1;
+}
+
+message PlanInfoResponse {
+  required uint32 status = 1;
+  optional PlanInfo plan_info = 2;
+  optional PlanInfo plan_change_info = 3;
+  optional DataUsage data_usage = 4;
+  optional PlanInfo prior_plan_info = 5;
+  optional uint64 monthly_plan_change_time = 6;
+}
+
+message ResendEmergencyMessageRequest {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  optional string app_info = 2;
+  optional bool declare = 3;
+}
+
+message InReachMessagingService {
+  optional CapabilitiesRequest capabilities_request = 1;
+  optional CapabilitiesResponse capabilities_response = 2;
+  optional MessagingStatusRequest messaging_status_request = 3;
+  optional MessagingStatusResponse messaging_status_response = 4;
+  optional MailboxCheckRequest mailbox_check_request = 5;
+  optional MailboxCheckResponse mailbox_check_response = 6;
+  optional MessageSizeRequest message_size_request = 7;
+  optional MessageSizeResponse message_size_response = 8;
+  optional SendMessageRequest send_message_request = 9;
+  optional SendMessageResponse send_message_response = 10;
+  optional DeleteMessageRequest delete_message_request = 11;
+  optional DeleteMessageResponse delete_message_response = 12;
+  optional SendEmergencyMessageRequest send_emergency_message_request = 13;
+  optional SendEmergencyMessageResponse send_emergency_message_response = 14;
+  optional CancelEmergencyMessagingRequest cancel_emergency_messaging_request = 15;
+  optional CancelEmergencyMessagingResponse cancel_emergency_messaging_response = 16;
+  optional MessagingSubscribeRequest messaging_subscribe_request = 17;
+  optional MessagingSubscribeResponse messaging_subscribe_response = 18;
+  optional MailboxCheckStatusNotification mailbox_check_status_notification = 19;
+  optional MessageStatusNotification message_status_notification = 20;
+  optional MessageReceivedNotification message_received_notification = 21;
+  optional EmergencyMessagingStatusNotification emergency_messaging_status_notification = 22;
+  optional ResendEmergencyMessageRequest resend_emergency_message_request = 49;
+  optional PlanInfoRequest plan_info_request = 51;
+  optional PlanInfoResponse plan_info_response = 52;
+}
+
+// ===========================================================================
+// GenericItemTransfer (Smart.31) Extension 100
+// ===========================================================================
+
+message MessageDateRange {
+  optional uint32 messaging_capabilities = 1; // e.g. 0x213F
+  optional fixed32 date_begin = 2;
+  optional fixed32 date_end = 3;
+  optional uint32 mesg_limit = 4;
+  optional MessageQueryType query_type = 5;
+}
+
+message MessagingDataTypeConfig {
+  optional MessageDateRange mesg_date_range = 1;
+}
+
+message MessagingDataTypeStatus {
+  optional uint32 mesg_max_request_count = 1;
+  optional uint32 mesg_metadata_max_request_count = 2;
+}
+
+message MessageRequestDetail {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool metadata_only = 2;
+}
+
+message MessagingItemReference {
+  optional MessageRequestDetail request_detail = 1;
+  optional MessageMetadata mesg_metadata = 2;
+}
+
+message MessagingItemData {
+  optional Message mesg = 1;
+  optional MessageMetadata mesg_metadata = 2;
+}
+
+extend openreach.gdi.git.DataTypeConfig {
+  optional MessagingDataTypeConfig messaging_config = 100;
+}
+extend openreach.gdi.git.DataTypeStatus {
+  optional MessagingDataTypeStatus messaging_status = 100;
+}
+extend openreach.gdi.git.GenericItemReference {
+  optional MessagingItemReference messaging_ref = 100;
+}
+extend openreach.gdi.git.GenericItemData {
+  optional MessagingItemData messaging_data = 100;
+}

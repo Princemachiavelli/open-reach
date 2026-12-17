@@ -1,0 +1,102 @@
+syntax = "proto2";
+
+package openreach.gdi.fileaccess;
+
+import "gdi_data_types.proto";
+
+enum FileDataTypeFormat {
+  GDXML_DATA_TYPE = 0;
+  SOFTWARE_UPDATE = 1;
+  SPECIAL_CASE = 2;
+  GDXML_FULL_FILE = 3;
+  DATA_XFER = 4;
+  GDXML_UPDATE_FILE = 5;
+}
+
+message FileDataType {
+  optional FileDataTypeFormat format = 1;
+  optional string gdxml_string = 2;
+  optional uint32 gdxml_string_key = 3;
+  optional string gdxml_file_identifier = 4;
+  optional string software_update_path = 5;
+  optional uint32 special_case = 6;
+  optional string update_part_number = 7;
+}
+
+message FileAccessItem {
+  optional openreach.gdi.datatypes.UUID uid = 1;
+  optional FileDataType data_type = 2;
+  optional uint64 data_size = 3;
+  optional uint32 requested_flags = 4;
+  optional uint32 transaction_id = 5;
+  optional uint32 urgency = 6; // 0=IMMEDIATE, 1=NORMAL, 2=SLOW
+  optional uint32 modified_time = 7;
+  optional string source_path = 8;
+}
+
+message PullItemRequest {
+  optional FileAccessItem item = 1;
+  optional uint32 priority = 2;
+  repeated uint32 supported_transports = 3;
+  optional uint64 offset = 4;
+  optional uint32 requested_compression_window = 5;
+}
+
+message PullItemResponse {
+  optional uint32 result = 1;
+  optional uint32 transport = 2;
+  optional uint32 transfer_handle = 3;
+  optional string file_path = 4;
+  optional sint32 error_code = 5;
+  optional uint32 error_source = 6;
+  optional uint32 compression_window = 7;
+}
+
+message ItemListRequest {
+  optional uint32 session_id = 1;
+  optional uint32 transaction_id = 2;
+  optional uint32 max_item_count = 3;
+  repeated openreach.gdi.datatypes.UUID exclude_all_flags = 4;
+  repeated openreach.gdi.datatypes.UUID get_flags = 5;
+  repeated FileDataType included_data_types = 6;
+  repeated uint32 requested_metadata = 7;
+}
+
+message ItemListResponse {
+  optional uint32 status = 1;
+  optional uint32 session_id = 2;
+  optional uint32 next_transaction_id = 3;
+  repeated FileAccessItem items = 4;
+  optional uint32 error_code = 5;
+  optional uint32 abandoned_session_id = 6;
+}
+
+message SoftwareUpdatePartNumberRequest {
+  optional uint32 requestor = 1; // 0=DISPLAY, 1=APP
+}
+
+message SoftwareUpdatePartNumberResponse {
+  repeated string part_number = 1;
+}
+
+message GetItemChecksumRequest {
+  optional openreach.gdi.datatypes.UUID uid = 1;
+}
+
+message GetItemChecksumResponse {
+  optional openreach.gdi.datatypes.UUID uid = 1;
+  optional uint32 result = 2;
+  optional fixed64 checksum_truncated_md5 = 3;
+}
+
+message FileAccessService {
+  optional PullItemRequest pull_item_request = 1;
+  optional PullItemResponse pull_item_response = 2;
+  optional ItemListRequest item_list_request = 9;
+  optional ItemListResponse item_list_response = 10;
+  optional SoftwareUpdatePartNumberRequest software_update_part_number_request = 23;
+  optional SoftwareUpdatePartNumberResponse software_update_part_number_response = 24;
+  optional GetItemChecksumRequest get_item_checksum_request = 25;
+  optional GetItemChecksumResponse get_item_checksum_response = 26;
+  extensions 3 to 8, 11 to 22, 27 to 40;
+}

@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.DS_Store
+result
+result-*
+
+# Never commit Bluetooth captures, APKs, or personal logs
+*.pklg
+*.pcap
+*.pcapng
+*.btsnoop
+*.apk
+*.apkm
+*.ipa
+*.dex

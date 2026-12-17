@@ -1,0 +1,60 @@
+syntax = "proto2";
+
+package openreach.gdi.realtimesettings;
+
+message LocalizedText {
+  optional uint32 handle = 1;
+  optional string text = 2;
+  repeated string format_args = 3;
+  repeated uint32 format_args_handles = 4;
+}
+
+message CompositionRequest {
+  optional uint32 composition_id = 1;
+  optional int32 depth = 2;
+  optional string app_locale = 3;
+  optional bool app_localized_text_initialization_complete = 4;
+  optional uint32 app_id = 5; // 0=GCM, 1=DIVE, 2=EXPLORE
+}
+
+message Composition {
+  required uint32 composition_id = 1;
+  required uint32 version = 2;
+  required uint32 global_version = 3;
+  optional LocalizedText title = 4;
+}
+
+message CompositionResponse {
+  optional uint32 status = 1; // 0=SUCCESS, 1=PARTIAL_SUCCESS, 2=FAIL
+  repeated Composition compositions = 2;
+}
+
+message SettingsRequest {
+  optional uint32 composition_id = 1;
+  optional string app_locale = 2;
+  optional uint32 data_bundle = 3;
+}
+
+message SettingsUpdatedNotification {}
+
+message StartUpDataRequest {
+  optional string app_locale = 1;
+  optional string app_consent_country = 2;
+}
+
+message StartUpDataResponse {
+  optional string app_locale_language_part_number = 1;
+  optional string device_locale_language_part_number = 2;
+  repeated uint32 icon_sets = 3;
+  optional uint32 communicate_type = 4;
+}
+
+message RealtimeSettingsService {
+  optional CompositionRequest composition_request = 1;
+  optional CompositionResponse composition_response = 2;
+  optional SettingsRequest settings_request = 3;
+  optional SettingsUpdatedNotification settings_updated_notification = 7;
+  optional StartUpDataRequest start_up_data_request = 8;
+  optional StartUpDataResponse start_up_data_response = 9;
+  extensions 4 to 6, 10 to 20;
+}

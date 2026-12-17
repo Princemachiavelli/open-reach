@@ -1,0 +1,132 @@
+syntax = "proto2";
+
+package openreach.gdi.weather;
+
+import "gdi_data_types.proto";
+import "gdi_generic_item_transfer.proto";
+
+enum ForecastType {
+  FORECAST_TYPE_INVALID = 0;
+  INREACH_BASIC = 1;
+  INREACH_PREMIUM = 2;
+  INREACH_MARINE = 3;
+  WBL_LAND = 4;
+}
+
+enum ForecastProvider {
+  FORECAST_PROVIDER_UNKNOWN = 0;
+  DARK_SKY = 1;
+  OCENS = 2;
+  METEOBLUE = 3;
+}
+
+enum ForecastStatus {
+  FORECAST_STATUS_UNKNOWN = 0;
+  REQUEST_ERROR = 1;
+  WAITING_FOR_GPS = 2;
+  QUEUED = 3;
+  WAITING_FOR_REPLY = 4;
+  RECEIVED = 5;
+}
+
+message WeatherCapabilities {
+  optional uint32 max_protocol_version = 1;
+  repeated ForecastType forecast_types = 2;
+  repeated ForecastProvider forecast_providers = 3;
+  optional uint32 max_location_count = 4;
+  repeated ForecastType sync_forecast_types = 5;
+}
+
+message WeatherLocation {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool deleted = 2;
+  optional fixed32 modified_time = 3;
+  optional openreach.gdi.datatypes.ScPoint point = 4;
+  optional string name = 5;
+}
+
+message Forecast {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  optional openreach.gdi.datatypes.UUID location_uuid = 2;
+  optional openreach.gdi.datatypes.ScPoint point = 3;
+  optional ForecastType type = 4;
+  optional ForecastProvider provider = 5;
+  optional ForecastStatus status = 6;
+  optional uint32 request_error = 7;
+  optional bool read = 8;
+  optional fixed32 modified_time = 9;
+  optional fixed32 issued_time = 10;
+  optional fixed32 end_time = 11;
+  optional sint32 zone_offset1_minutes = 12;
+  optional fixed32 zone_offset2_start_time = 13;
+  optional sint32 zone_offset2_minutes = 14;
+  optional fixed32 created_time = 15;
+}
+
+message CapabilitiesRequest {
+  optional WeatherCapabilities capabilities = 1;
+}
+message CapabilitiesResponse {
+  optional WeatherCapabilities capabilities = 1;
+}
+
+message RequestForecastRequest {
+  optional WeatherLocation location = 1;
+  repeated ForecastType forecast_types = 2;
+}
+message RequestForecastResponse {
+  required uint32 status = 1;
+  repeated Forecast forecasts = 2;
+}
+
+message SubscribeRequest {
+  optional bool want_location_modified = 1;
+  optional bool want_forecast_status = 2;
+}
+message SubscribeResponse {
+  required uint32 status = 1;
+}
+
+message InReachWeatherService {
+  optional CapabilitiesRequest capabilities_request = 1;
+  optional CapabilitiesResponse capabilities_response = 2;
+  optional RequestForecastRequest request_forecast_request = 3;
+  optional RequestForecastResponse request_forecast_response = 4;
+  optional SubscribeRequest subscribe_request = 7;
+  optional SubscribeResponse subscribe_response = 8;
+}
+
+// GenericItemTransfer (Smart.31) Extension 103
+message WeatherSyncRequestInfo {
+  optional uint32 protocol_version = 1;
+  optional openreach.gdi.datatypes.UUID app_uuid = 2;
+  optional uint32 sync_type = 3; // 1=FULL, 2=INCREMENTAL
+}
+
+message LocsAndForecastsQuery {
+  optional fixed32 modified_after = 1;
+}
+
+message ForecastDetailQuery {
+  optional openreach.gdi.datatypes.UUID forecast_uuid = 1;
+  optional fixed32 detail_time_begin = 2;
+  optional fixed32 detail_time_end = 3;
+}
+
+message WeatherDataTypeConfig {
+  optional WeatherSyncRequestInfo request_info = 1;
+  optional LocsAndForecastsQuery locs_and_forecasts_query = 2;
+  optional ForecastDetailQuery forecast_detail_query = 3;
+}
+
+message WeatherItemData {
+  optional WeatherLocation location = 1;
+  optional Forecast forecast = 2;
+}
+
+extend openreach.gdi.git.DataTypeConfig {
+  optional WeatherDataTypeConfig weather_config = 103;
+}
+extend openreach.gdi.git.GenericItemData {
+  optional WeatherItemData weather_data = 103;
+}

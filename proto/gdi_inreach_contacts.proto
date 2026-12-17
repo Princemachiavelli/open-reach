@@ -1,0 +1,114 @@
+syntax = "proto2";
+
+package openreach.gdi.contacts;
+
+import "gdi_data_types.proto";
+import "gdi_generic_item_transfer.proto";
+
+enum ContactSyncType {
+  SYNC_FULL = 1;
+  SYNC_INCREMENTAL = 2;
+}
+
+enum ContactSyncDataType {
+  DATA_CONTACT = 1;
+  DATA_PRESET_MESSAGE = 2;
+  DATA_QUICK_TEXT = 3;
+  DATA_MESSENGER_ACCOUNT = 4;
+  DATA_TRUSTED_CONTACT = 5;
+  DATA_TRUSTING_CONTACT = 6;
+  DATA_CONTACT_LOCATION = 7;
+}
+
+message SyncRequestInfo {
+  optional uint32 protocol_version = 1;
+  optional openreach.gdi.datatypes.UUID app_uuid = 2;
+  optional ContactSyncType sync_type = 3;
+  optional ContactSyncDataType data_type = 4;
+}
+
+message SyncRequest {
+  optional SyncRequestInfo request_info = 1;
+  optional uint32 ending_transaction_id = 2;
+  optional fixed32 timestamp = 3;
+}
+message SyncResponse {
+  required uint32 status = 1;
+}
+
+message SubscribeRequest {
+  optional bool want_contact_updated = 1;
+  optional bool want_presets_updated = 2;
+  optional bool want_quicktexts_updated = 3;
+  optional bool want_messenger_accounts_updated = 4;
+  optional bool want_trusted_contacts_updated = 5;
+  optional bool want_trusting_contacts_updated = 6;
+  optional bool want_contact_locations_updated = 7;
+}
+message SubscribeResponse {
+  required uint32 status = 1;
+}
+
+message InReachContactSyncService {
+  optional SyncRequest sync_request = 1;
+  optional SyncResponse sync_response = 2;
+  optional SubscribeRequest subscribe_request = 3;
+  optional SubscribeResponse subscribe_response = 4;
+}
+
+// GenericItemTransfer (Smart.31) Extension 102
+message ContactSyncDataTypeConfig {
+  optional SyncRequestInfo request_info = 1;
+  optional uint32 min_transaction_id = 2;
+  optional uint32 max_transaction_id = 3;
+  optional fixed32 low_watermark_timestamp = 4;
+  optional fixed32 high_watermark_timestamp = 5;
+}
+
+message Contact {
+  required openreach.gdi.datatypes.UUID uuid = 1;
+  optional bool read_only = 2;
+  optional fixed32 name_edit_time = 3;
+  optional string first_name = 4;
+  optional string last_name = 5;
+  optional string organization = 6;
+  optional fixed32 email_edit_time = 7;
+  optional string email = 8;
+  optional fixed32 mobile_edit_time = 9;
+  optional string mobile = 10;
+  optional fixed32 inreach_edit_time = 11;
+  optional string inreach = 12;
+  optional fixed32 imei_edit_time = 13;
+  optional string imei = 14;
+}
+
+message PresetMessage {
+  optional uint32 code = 1;
+  repeated string addresses = 2;
+  repeated uint32 special_addresses = 3;
+  optional string text = 4;
+}
+
+message QuickText {
+  optional string text = 1;
+}
+
+message ContactSyncItemRef {
+  optional uint32 preset_code = 2;
+  optional QuickText quick_text = 3;
+}
+
+message ContactSyncItemData {
+  optional Contact contact = 1;
+  optional PresetMessage preset_message = 2;
+}
+
+extend openreach.gdi.git.DataTypeConfig {
+  optional ContactSyncDataTypeConfig contact_sync_config = 102;
+}
+extend openreach.gdi.git.GenericItemReference {
+  optional ContactSyncItemRef contact_sync_ref = 102;
+}
+extend openreach.gdi.git.GenericItemData {
+  optional ContactSyncItemData contact_sync_data = 102;
+}

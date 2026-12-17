@@ -1,0 +1,61 @@
+syntax = "proto2";
+
+package openreach.gdi.devicestatus;
+
+enum BatteryStatus {
+  BATTERY_UNKNOWN = 0;
+  BATTERY_NORMAL = 1;
+  BATTERY_LOW = 2;
+  BATTERY_CRITICAL = 3;
+  BATTERY_CHARGING = 4;
+  BATTERY_FULLY_CHARGED = 5;
+  BATTERY_ERROR = 6;
+  BATTERY_LOW_PULSE_OX = 7;
+}
+
+enum ActivityStatus {
+  ACTIVITY_OFF = 0;
+  ACTIVITY_STOPPED = 1;
+  ACTIVITY_PAUSED = 2;
+  ACTIVITY_ON = 3;
+}
+
+enum InitialSetupStatus {
+  IN_INITIAL_SETUP = 0;
+  SETUP_COMPLETE = 1;
+  IN_SETUP_APPLYING_BACKUP = 2;
+}
+
+message RemoteDeviceBatteryStatusChangedNotification {
+  optional BatteryStatus status = 1;
+}
+
+message RemoteDeviceBatteryStatusRequest {}
+
+message RemoteDeviceBatteryStatusResponse {
+  required uint32 status = 1; // 1=OK, 2=NO_REMOTE_DEVICE
+  optional uint32 current_battery_level = 2;
+  optional BatteryStatus battery_status = 3;
+  optional uint32 estimated_hours_remaining = 4;
+}
+
+message ActivityStatusRequest {}
+message ActivityStatusResponse {
+  optional ActivityStatus activity_status = 1;
+}
+
+message InitialSetupStatusRequest {}
+message InitialSetupStatusResponse {
+  optional InitialSetupStatus initial_setup_status = 1;
+}
+
+message DeviceStatusService {
+  optional RemoteDeviceBatteryStatusChangedNotification remote_device_battery_status_changed_notification = 1;
+  optional RemoteDeviceBatteryStatusRequest remote_device_battery_status_request = 2;
+  optional RemoteDeviceBatteryStatusResponse remote_device_battery_status_response = 3;
+  optional ActivityStatusRequest activity_status_request = 4;
+  optional ActivityStatusResponse activity_status_response = 5;
+  optional InitialSetupStatusRequest initial_setup_status_request = 6;
+  optional InitialSetupStatusResponse initial_setup_status_response = 7;
+  extensions 8 to 20;
+}

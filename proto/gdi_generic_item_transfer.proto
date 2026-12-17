@@ -1,0 +1,123 @@
+syntax = "proto2";
+
+package openreach.gdi.git;
+
+import "gdi_data_types.proto";
+
+enum ItemListStatus {
+  ITEM_LIST_SUCCESS = 1;
+  ITEM_LIST_NO_ITEMS = 2;
+  ITEM_LIST_ABORT = 3;
+  ITEM_LIST_ERROR = 4;
+  ITEM_LIST_INVALID_SESSION_ID = 5;
+  ITEM_LIST_INVALID_LIST_OFFSET = 6;
+  ITEM_LIST_WRONG_SESSION_TYPE = 7;
+  ITEM_LIST_UNSUPPORTED_DATA_TYPE = 8;
+  ITEM_LIST_UNSUPPORTED_REQUEST_TYPE = 9;
+  ITEM_LIST_DATA_TYPE_IS_BUSY = 10;
+  ITEM_LIST_SYSTEM_IS_BUSY = 11;
+  ITEM_LIST_TRANSFER_LIMIT = 12;
+}
+
+enum ItemDataStatus {
+  ITEM_DATA_SUCCESS = 1;
+  ITEM_DATA_INVALID_ITEM = 2;
+  ITEM_DATA_ABORT = 3;
+  ITEM_DATA_ERROR = 4;
+  ITEM_DATA_INVALID_SESSION_ID = 5;
+  ITEM_DATA_UNSUPPORTED_REQUEST_TYPE = 6;
+  ITEM_DATA_REQUEST_TOO_LARGE = 7;
+}
+
+enum SessionEndReason {
+  REASON_COMPLETE = 1;
+  REASON_ERROR = 2;
+  REASON_TIMEOUT = 3;
+  REASON_USER_CANCEL = 4;
+  REASON_SHUTDOWN = 5;
+  REASON_RESTART = 6;
+  REASON_APP_RESTRICTION = 7;
+  REASON_APP_CLOSE = 8;
+}
+
+// Extended by: 100 (Messaging), 101 (Tracking), 102 (Contacts), 103 (Weather), 105 (Calls), 106 (ChatEvents)
+message DataTypeConfig {
+  extensions 100 to 199;
+}
+
+message DataTypeStatus {
+  extensions 100 to 199;
+}
+
+message GenericItemReference {
+  optional openreach.gdi.datatypes.UUID uuid = 1;
+  extensions 100 to 199;
+}
+
+message GenericItemData {
+  optional uint32 data_transfer_id = 1;
+  optional uint32 data_transfer_size = 2;
+  extensions 100 to 199;
+}
+
+message ItemListRequest {
+  optional uint32 session_id = 1;
+  optional DataTypeConfig config = 2;
+  // NOTE: Omit list_offset on the initial request; sending 0 causes firmware drops.
+  optional uint32 list_offset = 3;
+  optional uint32 max_item_ref_count = 4;
+}
+
+message ItemListResponse {
+  required ItemListStatus status = 1;
+  optional DataTypeStatus data_type_status = 2;
+  optional uint32 session_id = 3;
+  repeated GenericItemReference items = 4;
+  optional uint32 max_request_count = 5;
+  optional uint32 next_list_offset = 6;
+}
+
+message ItemDataRequest {
+  optional uint32 session_id = 1;
+  repeated GenericItemReference items = 6;
+}
+
+message ItemDataResponse {
+  required ItemDataStatus status = 1;
+  optional DataTypeStatus data_type_status = 2;
+  optional uint32 session_id = 3;
+  repeated GenericItemData items = 4;
+  repeated GenericItemReference invalid_items = 5;
+  optional uint32 max_request_count = 6;
+}
+
+message CancelSessionRequest {
+  required uint32 session_id = 1;
+  optional SessionEndReason reason = 2;
+  optional DataTypeStatus data_type_status = 3;
+}
+
+message CancelSessionResponse {
+  enum Status {
+    SUCCESS = 1;
+    ERROR = 2;
+    INVALID_SESSION_ID = 3;
+  }
+  required Status status = 1;
+}
+
+message SessionCompletedNotification {
+  required uint32 session_id = 1;
+  required SessionEndReason reason = 2;
+  optional DataTypeStatus data_type_status = 3;
+}
+
+message GenericItemTransferService {
+  optional ItemListRequest item_list_request = 3;
+  optional ItemListResponse item_list_response = 4;
+  optional ItemDataRequest item_data_request = 5;
+  optional ItemDataResponse item_data_response = 6;
+  optional CancelSessionRequest cancel_session_request = 9;
+  optional CancelSessionResponse cancel_session_response = 10;
+  optional SessionCompletedNotification session_completed_notification = 11;
+}
