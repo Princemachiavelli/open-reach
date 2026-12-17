@@ -59,6 +59,15 @@ ext102:
 - **Preset / Check-In Messages (`dataType=2`):** `ItemData.ext102.field 2` has `1: code`, `2: repeated string addresses`, `3: repeated enum specialAddresses`, `4: string text`.
 - **Quick Texts (`dataType=3`):** Returned directly in `ItemListResponse` refs (`ext102.field 3 -> { 1: string text }`).
 
+### Pushing Presets & Quick Texts (`Smart.32` → Reverse `Smart.31` `ext102`)
+`InReachContactSyncService` supports bidirectional sync from host to device:
+1. Host sends `Smart.32 -> field 1` (`SyncRequest`) with `requestInfo.dataType` set to `PRESET_MESSAGE (2)` or `QUICK_TEXT (3)`, `syncType = FULL (1)`, and `field 3: fixed32 timestamp` newer than the device's current sync watermark.
+2. If accepted (`SyncResponse.status = 1 OK`; `2 = UP_TO_DATE` if timestamp is not newer), the **device** sends a reverse `Smart.31 -> field 3` (`ItemListRequest` with `ext102`) to pull items from the host.
+3. Host responds with `31.4` (`ItemListResponse` carrying `ext102.presetCode` or `ext102.quickText`) and `31.6` (`ItemDataResponse` carrying `ext102.presetMessage`).
+
+> **Important Check-In Messages caveat (inReach Messenger & modern Garmin plans):**
+> Newer Garmin accounts use **Check-In Messages** instead of legacy editable-text Preset Messages. When an inReach sends Check-In code `1–3` over Iridium SBD, the satellite payload carries the preset ID (`Message.preset_mesg_id`), and Garmin's servers expand the recipient-facing text using the account's Check-In language. Pushing a modified `PresetMessage.text` locally over BLE only affects what is displayed on-device (and can be overwritten on the next Garmin Messenger sync) — for custom recipient-facing text, use **Quick Texts (`dataType=3`)** or standard `CASUAL` text messages (`Smart.29 -> field 9`).
+
 ---
 
 ## `InReachWeatherService` (`Smart.34` & `Smart.31` `ext103`)

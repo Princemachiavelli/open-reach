@@ -193,6 +193,9 @@ class TestCanonicalProtobufAndModels(unittest.TestCase):
         st, html_body = await fetch("/")
         self.assertEqual(st, 200)
         self.assertIn(b"open-reach", html_body)
+        self.assertIn(b"btn-sidebar-toggle", html_body)
+        self.assertIn(b"sidebar-collapsed", html_body)
+        self.assertIn(b"@media (max-width: 768px)", html_body)
 
         st, state_raw = await fetch("/api/state")
         self.assertEqual(st, 200)

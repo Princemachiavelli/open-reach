@@ -1,6 +1,6 @@
 """Local Web UI (pure asyncio HTTP + SSE) for open-reach.
 
-Works completely offline (no external CDN assets) and binds to 127.0.0.1 only.
+Works completely offline (no external CDN assets) and binds to 127.0.0.1 by default.
 SAFETY NOTICE: Exposes ONLY read-only SOS session status; no SOS trigger/cancel endpoints exist.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>open-reach — Garmin inReach BLE Console</title>
 <style>
   :root {
@@ -36,128 +36,458 @@ INDEX_HTML = r"""<!DOCTYPE html>
     --text: #e6edf3; --muted: #8b9bb0; --accent: #38bdf8; --accent2: #0ea5e9;
     --sat: #a78bfa; --net: #34d399; --warn: #fbbf24; --danger: #f87171;
     --out-bg: #16324f; --in-bg: #1e293b;
+    --sidebar-w: 268px;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; }
-  header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-  .brand { font-weight: 700; font-size: 16px; letter-spacing: .3px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
-  .pill { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    margin: 0;
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Header */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    padding: 9px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .brand {
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: .3px;
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: var(--panel2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    white-space: nowrap;
+  }
   .pill.ok { color: var(--net); border-color: rgba(52,211,153,.4); }
   .pill.warn { color: var(--warn); border-color: rgba(251,191,36,.4); }
   .pill.danger { color: #fff; background: #b91c1c; border-color: #ef4444; animation: pulse 1.2s infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .65; } }
-  .spacer { flex: 1; }
-  button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 6px 12px; font: inherit; cursor: pointer; font-weight: 500; }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .ble-device-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #dev-select { min-width: 185px; max-width: 260px; }
+  .mobile-only { display: none; }
+
+  button {
+    background: var(--panel2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 11px;
+    min-height: 34px;
+    font: inherit;
+    cursor: pointer;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent2); border-color: var(--accent2); color: #04131c; font-weight: 600; }
   button.primary:hover { background: var(--accent); }
+  button.icon-btn { padding: 5px 9px; min-width: 34px; font-size: 15px; line-height: 1; }
+  button.sm { min-height: 28px; padding: 3px 9px; font-size: 12px; }
   button:disabled { opacity: .5; cursor: not-allowed; }
-  input, select, textarea { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; font: inherit; }
+  input, select, textarea {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 10px;
+    min-height: 34px;
+    font: inherit;
+  }
+  input[type="checkbox"] { min-height: 16px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
   input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
 
-  nav.tabs { display: flex; gap: 4px; padding: 8px 16px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
-  nav.tabs button { border-radius: 7px 7px 0 0; border-bottom: none; padding: 8px 14px; color: var(--muted); background: transparent; border-color: transparent; }
+  /* Tabs */
+  nav.tabs {
+    display: flex;
+    gap: 4px;
+    padding: 6px 14px 0;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    flex-shrink: 0;
+  }
+  nav.tabs::-webkit-scrollbar { display: none; }
+  nav.tabs button {
+    border-radius: 7px 7px 0 0;
+    border-bottom: none;
+    padding: 7px 13px;
+    min-height: 34px;
+    color: var(--muted);
+    background: transparent;
+    border-color: transparent;
+    flex-shrink: 0;
+  }
   nav.tabs button.active { background: var(--bg); color: var(--text); border-color: var(--border); }
 
-  main { flex: 1; overflow: hidden; display: flex; }
-  .view { display: none; width: 100%; height: 100%; overflow: hidden; }
+  main { flex: 1; min-height: 0; overflow: hidden; display: flex; }
+  .view { display: none; width: 100%; height: 100%; overflow: hidden; position: relative; }
   .view.active { display: flex; }
 
-  /* Messages layout */
-  .sidebar { width: 270px; border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
-  .sidebar-hdr { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; color: var(--muted); }
-  .thread-list { flex: 1; overflow-y: auto; }
-  .thread-item { padding: 10px 12px; border-bottom: 1px solid rgba(42,55,68,.5); cursor: pointer; }
+  /* Messages layout + collapsible sidebar */
+  .sidebar-backdrop {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(4, 9, 14, 0.62);
+    z-index: 30;
+  }
+  .sidebar {
+    width: var(--sidebar-w);
+    flex-shrink: 0;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: width .18s ease, opacity .16s ease, transform .2s ease;
+  }
+  #view-messages.sidebar-collapsed .sidebar {
+    width: 0;
+    border-right-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar-hdr {
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 13px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .sidebar-hdr-actions { display: flex; align-items: center; gap: 6px; }
+  .thread-list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .thread-item {
+    padding: 10px 12px;
+    border-bottom: 1px solid rgba(42,55,68,.5);
+    cursor: pointer;
+    transition: background .12s ease;
+  }
   .thread-item:hover { background: var(--panel2); }
-  .thread-item.active { background: var(--out-bg); border-left: 3px solid var(--accent); }
-  .thread-title { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+  .thread-item.active { background: var(--out-bg); border-left: 3px solid var(--accent); padding-left: 9px; }
+  .thread-title { font-weight: 600; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .thread-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .thread-count { color: var(--muted); font-size: 11px; flex-shrink: 0; }
   .thread-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 
-  .chat-pane { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-  .chat-hdr { padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--panel); display: flex; align-items: center; justify-content: space-between; }
-  .chat-msgs { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-  .bubble { max-width: 72%; padding: 10px 13px; border-radius: 12px; border: 1px solid var(--border); }
+  .chat-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .chat-hdr {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .chat-hdr-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .chat-title-wrap { min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  #chat-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  #chat-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat-safety { font-size: 12px; color: var(--muted); white-space: nowrap; flex-shrink: 0; }
+
+  .chat-msgs {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .bubble {
+    max-width: min(74%, 640px);
+    padding: 10px 13px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
   .bubble.out { align-self: flex-end; background: var(--out-bg); border-color: rgba(56,189,248,.35); }
   .bubble.in { align-self: flex-start; background: var(--in-bg); }
   .bubble-text { white-space: pre-wrap; word-break: break-word; font-size: 14px; }
-  .bubble-meta { margin-top: 6px; font-size: 11px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .bubble-meta { margin-top: 6px; font-size: 11px; color: var(--muted); display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center; }
   .badge { padding: 1px 6px; border-radius: 4px; font-weight: 600; font-size: 10px; text-transform: uppercase; }
   .badge.sat { background: rgba(167,139,250,.18); color: var(--sat); }
   .badge.net { background: rgba(52,211,153,.18); color: var(--net); }
   .badge.pend { background: rgba(251,191,36,.18); color: var(--warn); }
 
-  .compose { padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
-  .compose-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .compose textarea { flex: 1; min-height: 44px; max-height: 110px; resize: vertical; }
-  .char-count { font-size: 12px; color: var(--muted); }
+  .compose {
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .compose-meta-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #send-to { flex: 1 1 200px; min-width: 0; }
+  #qt-select { flex: 0 1 190px; min-width: 0; max-width: 100%; }
+  .gps-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+  }
+  .compose-input-row { display: flex; gap: 8px; align-items: flex-end; }
+  .compose textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 120px;
+    resize: vertical;
+    line-height: 1.4;
+  }
+  .compose-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+  .char-count { font-size: 11.5px; color: var(--muted); }
 
   /* Generic scroll views */
-  .scroll-view { flex: 1; overflow-y: auto; padding: 18px 22px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .scroll-view { flex: 1; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 16px 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
   .card h3 { margin: 0 0 10px; font-size: 14px; color: var(--accent); }
-  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 10px; font-size: 13px; }
+  .card-note { font-size: 12px; color: var(--muted); margin: -4px 0 10px; line-height: 1.4; }
+  .kv { display: grid; grid-template-columns: minmax(105px, 140px) 1fr; gap: 6px 10px; font-size: 13px; }
+  .kv > div { min-width: 0; word-break: break-word; }
   .kv .k { color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -4px; padding: 0 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 440px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
   th { color: var(--muted); font-weight: 600; }
+  .list-row {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .list-row:last-child { border-bottom: none; }
+  .list-row-main { min-width: 0; word-break: break-word; }
   .log-box { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #0a0e12; border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 360px; overflow-y: auto; }
-  .log-line { padding: 2px 0; border-bottom: 1px solid rgba(42,55,68,.3); }
-  .toast { position: fixed; bottom: 16px; right: 16px; background: var(--panel2); border: 1px solid var(--accent); padding: 10px 14px; border-radius: 8px; display: none; z-index: 99; }
+  .log-line { padding: 2px 0; border-bottom: 1px solid rgba(42,55,68,.3); word-break: break-word; }
+  .toast {
+    position: fixed;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    right: 16px;
+    background: var(--panel2);
+    border: 1px solid var(--accent);
+    padding: 10px 14px;
+    border-radius: 8px;
+    display: none;
+    z-index: 99;
+    max-width: calc(100vw - 32px);
+    box-shadow: 0 6px 20px rgba(0,0,0,.45);
+  }
+
+  /* Tablet & Mobile Responsive */
+  @media (max-width: 900px) {
+    .chat-safety { display: none; }
+  }
+
+  @media (max-width: 768px) {
+    header { padding: 8px 10px; gap: 8px; }
+    .header-left { width: 100%; justify-content: space-between; }
+    .pills { gap: 4px; }
+    .pill { font-size: 11px; padding: 2px 7px; }
+    .header-controls { width: 100%; gap: 6px; }
+    .mobile-only { display: inline-flex; }
+    .ble-device-group {
+      width: 100%;
+      order: 2;
+      gap: 6px;
+    }
+    .ble-device-group.collapsed { display: none; }
+    #dev-select { flex: 1; min-width: 0; max-width: none; }
+    #btn-conn, #btn-sync, #btn-ble-toggle { flex: 1; }
+
+    button { min-height: 38px; padding: 7px 11px; }
+    button.icon-btn { min-height: 36px; min-width: 36px; }
+    input, select, textarea { font-size: 16px; min-height: 38px; }
+    .compose textarea { font-size: 16px; min-height: 44px; max-height: 110px; }
+
+    nav.tabs { padding: 4px 10px 0; }
+    nav.tabs button { padding: 7px 11px; font-size: 13px; }
+
+    /* Mobile slide-over conversation drawer */
+    #view-messages .sidebar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(300px, 85vw);
+      z-index: 40;
+      box-shadow: 8px 0 28px rgba(0, 0, 0, .55);
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+    #view-messages.sidebar-collapsed .sidebar {
+      width: min(300px, 85vw);
+      transform: translateX(-105%);
+      border-right-width: 1px;
+      opacity: 1;
+      pointer-events: none;
+    }
+    #view-messages:not(.sidebar-collapsed) .sidebar-backdrop {
+      display: block;
+    }
+
+    .chat-hdr { padding: 7px 10px; }
+    .chat-msgs { padding: 10px; gap: 8px; }
+    .bubble { max-width: 88%; padding: 9px 11px; }
+    .compose { padding: 8px 10px max(8px, env(safe-area-inset-bottom)); gap: 6px; }
+    #send-to { flex: 1 1 100%; }
+    #qt-select { flex: 1 1 140px; }
+    .gps-toggle { font-size: 12px; }
+    .gps-code { display: none; }
+
+    .scroll-view { padding: 12px; }
+    .card { padding: 12px; }
+    .kv { grid-template-columns: minmax(95px, 120px) 1fr; font-size: 12.5px; }
+    .toast { left: 12px; right: 12px; text-align: center; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">🛰️ open-reach</div>
-  <span id="conn-pill" class="pill">Disconnected</span>
-  <span id="batt-pill" class="pill">Battery: —</span>
-  <span id="sos-pill" class="pill">SOS: —</span>
-  <span id="trk-pill" class="pill">Tracking: —</span>
-  <div class="spacer"></div>
-  <select id="dev-select" style="min-width:190px"><option value="">Auto-discover Garmin BLE</option></select>
-  <button id="btn-scan" onclick="doScan()">Scan</button>
-  <button id="btn-conn" class="primary" onclick="toggleConnect()">Connect</button>
-  <button id="btn-sync" onclick="doSync()" disabled>Sync</button>
+  <div class="header-left">
+    <div class="brand">🛰️ open-reach</div>
+    <div class="pills">
+      <span id="conn-pill" class="pill">Disconnected</span>
+      <span id="batt-pill" class="pill">Batt: —</span>
+      <span id="sos-pill" class="pill">SOS: —</span>
+      <span id="trk-pill" class="pill">Trk: —</span>
+    </div>
+  </div>
+  <div class="header-controls">
+    <div id="ble-device-group" class="ble-device-group">
+      <select id="dev-select"><option value="">Auto-discover Garmin BLE</option></select>
+      <button id="btn-scan" onclick="doScan()">Scan</button>
+    </div>
+    <button id="btn-ble-toggle" class="mobile-only" onclick="toggleBleDrawer()" aria-expanded="true">Devices ▾</button>
+    <button id="btn-conn" class="primary" onclick="toggleConnect()">Connect</button>
+    <button id="btn-sync" onclick="doSync()" disabled>Sync</button>
+  </div>
 </header>
 
 <nav class="tabs">
   <button class="active" data-tab="messages" onclick="showTab('messages')">Messages</button>
   <button data-tab="contacts" onclick="showTab('contacts')">Contacts &amp; Presets</button>
   <button data-tab="tracks" onclick="showTab('tracks')">GPS Tracks</button>
-  <button data-tab="device" onclick="showTab('device')">Device, Weather &amp; Events</button>
+  <button data-tab="device" onclick="showTab('device')">Device &amp; Events</button>
 </nav>
 
 <main>
   <!-- MESSAGES -->
   <section id="view-messages" class="view active">
-    <aside class="sidebar">
+    <div class="sidebar-backdrop" onclick="setSidebarCollapsed(true)"></div>
+    <aside class="sidebar" aria-label="Conversations">
       <div class="sidebar-hdr">
         <span>Conversations</span>
-        <button style="padding:2px 8px;font-size:12px" onclick="selectThread('__new__')">+ New</button>
+        <div class="sidebar-hdr-actions">
+          <button class="sm" onclick="selectThread('__new__')">+ New</button>
+          <button class="icon-btn sm" onclick="setSidebarCollapsed(true)" title="Collapse conversations" aria-label="Collapse conversations">‹</button>
+        </div>
       </div>
       <div id="thread-list" class="thread-list"></div>
     </aside>
     <div class="chat-pane">
       <div class="chat-hdr">
-        <div>
-          <strong id="chat-title">All Messages</strong>
-          <span id="chat-sub" style="margin-left:8px;font-size:12px;color:var(--muted)"></span>
+        <div class="chat-hdr-left">
+          <button id="btn-sidebar-toggle" class="icon-btn" onclick="toggleSidebar()" title="Toggle conversations sidebar" aria-label="Toggle conversations sidebar">☰</button>
+          <div class="chat-title-wrap">
+            <strong id="chat-title">All Messages</strong>
+            <span id="chat-sub"></span>
+          </div>
         </div>
-        <span style="font-size:12px;color:var(--muted)">Read-only SOS monitor • Casual messaging only</span>
+        <span class="chat-safety">Read-only SOS monitor • Casual messaging only</span>
       </div>
       <div id="chat-msgs" class="chat-msgs"></div>
       <div class="compose">
-        <div class="compose-row">
-          <input id="send-to" placeholder="Recipient (+15551234567, email, or inReach)" style="flex:1;min-width:220px">
-          <select id="qt-select" onchange="insertQuickText(this)" style="max-width:200px"><option value="">Insert Quick Text…</option></select>
-          <label style="display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer">
-            <input id="send-gps" type="checkbox" checked> Include device GPS (<code>supplyLocation</code>)
+        <div class="compose-meta-row">
+          <input id="send-to" placeholder="Recipient (+15551234567, email, or inReach)">
+          <select id="qt-select" onchange="insertQuickText(this)"><option value="">Quick Text…</option></select>
+          <label class="gps-toggle">
+            <input id="send-gps" type="checkbox" checked> Include GPS <code class="gps-code">(supplyLocation)</code>
           </label>
         </div>
-        <div class="compose-row">
-          <textarea id="send-text" placeholder="Type satellite message (max 160 chars)…" oninput="updateCharCount()"></textarea>
-          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-            <button id="btn-send" class="primary" onclick="doSend()" disabled>Send via inReach</button>
+        <div class="compose-input-row">
+          <textarea id="send-text" placeholder="Type satellite message (max 160 chars)…" oninput="updateCharCount()" onkeydown="handleComposeKey(event)"></textarea>
+          <div class="compose-actions">
+            <button id="btn-send" class="primary" onclick="doSend()" disabled>Send</button>
             <span id="char-count" class="char-count">0 / 160</span>
           </div>
         </div>
@@ -170,7 +500,11 @@ INDEX_HTML = r"""<!DOCTYPE html>
     <div class="scroll-view">
       <div class="grid">
         <div class="card"><h3>Contacts</h3><div id="contacts-list"></div></div>
-        <div class="card"><h3>Check-In / Preset Messages</h3><div id="presets-list"></div></div>
+        <div class="card">
+          <h3>Check-In / Preset Messages</h3>
+          <div class="card-note">Read from device via <code>ext102</code>. Modern Garmin accounts use fixed-text Check-In Messages (recipients editable via Garmin); use Quick Texts or normal messages for custom text.</div>
+          <div id="presets-list"></div>
+        </div>
         <div class="card"><h3>Quick Texts</h3><div id="quicktexts-list"></div></div>
       </div>
     </div>
@@ -179,18 +513,20 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <!-- TRACKS -->
   <section id="view-tracks" class="view">
     <div class="scroll-view">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
         <h3 style="margin:0;color:var(--accent)">Stored GPS Track Points</h3>
         <a href="/api/tracks.gpx" download="open-reach-tracks.gpx"><button>Download GPX</button></a>
       </div>
       <div class="card" style="margin-bottom:14px">
-        <svg id="track-svg" viewBox="0 0 600 180" style="width:100%;height:180px;background:#0a0e12;border-radius:6px"></svg>
+        <svg id="track-svg" viewBox="0 0 600 180" style="width:100%;height:180px;background:#0a0e12;border-radius:6px;display:block"></svg>
       </div>
       <div class="card">
-        <table>
-          <thead><tr><th>Timestamp</th><th>Latitude</th><th>Longitude</th><th>Altitude (m)</th><th>Fix</th></tr></thead>
-          <tbody id="tracks-tbody"></tbody>
-        </table>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Timestamp</th><th>Latitude</th><th>Longitude</th><th>Altitude (m)</th><th>Fix</th></tr></thead>
+            <tbody id="tracks-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -198,7 +534,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
   <!-- DEVICE, WEATHER & EVENTS -->
   <section id="view-device" class="view">
     <div class="scroll-view">
-      <div class="grid" style="margin-bottom:16px">
+      <div class="grid" style="margin-bottom:14px">
         <div class="card"><h3>Device &amp; Account</h3><div id="dev-kv" class="kv"></div></div>
         <div class="card"><h3>Plan &amp; Usage</h3><div id="plan-kv" class="kv"></div></div>
         <div class="card"><h3>Weather Capabilities</h3><div id="weather-kv" class="kv"></div></div>
@@ -215,6 +551,56 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <script>
 let STATE = null;
 let ACTIVE_THREAD = "__all__";
+const MOBILE_MQ = window.matchMedia("(max-width: 768px)");
+let BLE_DRAWER_USER_SET = false;
+
+function isMobile() { return MOBILE_MQ.matches; }
+
+function setSidebarCollapsed(collapsed, savePref = false) {
+  const view = document.getElementById("view-messages");
+  view.classList.toggle("sidebar-collapsed", collapsed);
+  const btn = document.getElementById("btn-sidebar-toggle");
+  if (btn) btn.setAttribute("aria-expanded", String(!collapsed));
+  if (savePref && !isMobile()) {
+    try { localStorage.setItem("openreach.sidebarCollapsed", collapsed ? "1" : "0"); } catch (_) {}
+  }
+}
+
+function toggleSidebar() {
+  const view = document.getElementById("view-messages");
+  setSidebarCollapsed(!view.classList.contains("sidebar-collapsed"), true);
+}
+
+function initSidebarLayout() {
+  if (isMobile()) {
+    setSidebarCollapsed(true, false);
+  } else {
+    let saved = false;
+    try { saved = localStorage.getItem("openreach.sidebarCollapsed") === "1"; } catch (_) {}
+    setSidebarCollapsed(saved, false);
+  }
+}
+
+function setBleDrawerCollapsed(collapsed) {
+  const grp = document.getElementById("ble-device-group");
+  const btn = document.getElementById("btn-ble-toggle");
+  if (!grp || !btn) return;
+  grp.classList.toggle("collapsed", collapsed);
+  btn.textContent = collapsed ? "Devices ▾" : "Devices ▴";
+  btn.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function toggleBleDrawer() {
+  BLE_DRAWER_USER_SET = true;
+  const grp = document.getElementById("ble-device-group");
+  setBleDrawerCollapsed(!grp.classList.contains("collapsed"));
+}
+
+MOBILE_MQ.addEventListener("change", () => {
+  initSidebarLayout();
+  if (!isMobile()) setBleDrawerCollapsed(false);
+  else if (!BLE_DRAWER_USER_SET && STATE?.connected) setBleDrawerCollapsed(true);
+});
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -231,6 +617,7 @@ function esc(s) {
 function showTab(name) {
   document.querySelectorAll("nav.tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
   document.querySelectorAll("main .view").forEach(v => v.classList.toggle("active", v.id === "view-" + name));
+  if (name !== "messages" && isMobile()) setSidebarCollapsed(true);
 }
 
 function contactNameFor(addr) {
@@ -245,13 +632,17 @@ function render() {
   if (!STATE) return;
   const conn = STATE.connected;
   const pill = document.getElementById("conn-pill");
-  pill.textContent = conn ? (STATE.demo_mode ? "Demo Mode" : "Connected") : "Disconnected";
+  pill.textContent = conn ? (STATE.demo_mode ? "Demo" : "Connected") : "Disconnected";
   pill.className = "pill " + (conn ? "ok" : "");
   document.getElementById("btn-conn").textContent = conn ? "Disconnect" : "Connect";
   document.getElementById("btn-sync").disabled = !conn;
   document.getElementById("btn-send").disabled = !conn;
 
-  document.getElementById("batt-pill").textContent = "Battery: " + (STATE.battery_pct != null ? STATE.battery_pct + "%" : "—");
+  if (isMobile() && !BLE_DRAWER_USER_SET) {
+    setBleDrawerCollapsed(!!conn);
+  }
+
+  document.getElementById("batt-pill").textContent = "Batt: " + (STATE.battery_pct != null ? STATE.battery_pct + "%" : "—");
   const sos = STATE.device?.sos_status || "—";
   const sosEl = document.getElementById("sos-pill");
   sosEl.textContent = "SOS: " + sos;
@@ -259,7 +650,7 @@ function render() {
 
   const trk = STATE.tracking?.tracking_state || "—";
   const trkEl = document.getElementById("trk-pill");
-  trkEl.textContent = "Tracking: " + trk;
+  trkEl.textContent = "Trk: " + trk;
   trkEl.className = "pill " + (trk === "NORMAL" ? "ok" : (trk === "EMERGENCY" ? "danger" : ""));
 
   renderThreads();
@@ -279,13 +670,13 @@ function renderThreads() {
   }
   const el = document.getElementById("thread-list");
   let html = `<div class="thread-item ${ACTIVE_THREAD==='__all__'?'active':''}" onclick="selectThread('__all__')">
-    <div class="thread-title"><span>All Messages</span><span>${msgs.length}</span></div>
+    <div class="thread-title"><span class="thread-name">All Messages</span><span class="thread-count">${msgs.length}</span></div>
     <div class="thread-sub">Combined device history</div>
   </div>`;
   for (const [addr, list] of byAddr.entries()) {
     const last = list[list.length - 1];
     html += `<div class="thread-item ${ACTIVE_THREAD===addr?'active':''}" onclick="selectThread('${esc(addr)}')">
-      <div class="thread-title"><span>${esc(contactNameFor(addr))}</span><span style="color:var(--muted);font-size:11px">${list.length}</span></div>
+      <div class="thread-title"><span class="thread-name">${esc(contactNameFor(addr))}</span><span class="thread-count">${list.length}</span></div>
       <div class="thread-sub">${esc(last.text)}</div>
     </div>`;
   }
@@ -298,10 +689,11 @@ function selectThread(addr) {
     document.getElementById("send-to").value = addr;
   } else if (addr === "__new__") {
     document.getElementById("send-to").value = "";
-    document.getElementById("send-to").focus();
   }
   renderThreads();
   renderMessages();
+  if (isMobile()) setSidebarCollapsed(true);
+  if (addr === "__new__") document.getElementById("send-to").focus();
 }
 
 function renderMessages() {
@@ -310,7 +702,7 @@ function renderMessages() {
   document.getElementById("chat-sub").textContent = (ACTIVE_THREAD !== "__all__" && ACTIVE_THREAD !== "__new__") ? ACTIVE_THREAD : "";
   const box = document.getElementById("chat-msgs");
   if (!msgs.length) {
-    box.innerHTML = `<div style="color:var(--muted);margin:auto">No messages to display. Connect &amp; Sync your inReach.</div>`;
+    box.innerHTML = `<div style="color:var(--muted);margin:auto;text-align:center">No messages to display. Connect &amp; Sync your inReach.</div>`;
     return;
   }
   box.innerHTML = msgs.map(m => {
@@ -332,27 +724,29 @@ function renderMessages() {
 
 function renderContacts() {
   const qtSel = document.getElementById("qt-select");
-  qtSel.innerHTML = `<option value="">Insert Quick Text…</option>` +
+  qtSel.innerHTML = `<option value="">Quick Text…</option>` +
     (STATE.quick_texts || []).map(q => `<option value="${esc(q)}">${esc(q)}</option>`).join("");
   document.getElementById("contacts-list").innerHTML = (STATE.contacts || []).map(c => {
     const addr = c.mobile || c.email || c.inreach || "";
-    return `<div style="padding:8px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
-      <div><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc([c.mobile, c.email, c.inreach].filter(Boolean).join(" • "))}</div></div>
-      ${addr ? `<button style="font-size:12px;padding:4px 8px" onclick="showTab('messages');selectThread('${esc(addr)}')">Message</button>` : ""}
+    return `<div class="list-row">
+      <div class="list-row-main"><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc([c.mobile, c.email, c.inreach].filter(Boolean).join(" • "))}</div></div>
+      ${addr ? `<button class="sm" onclick="showTab('messages');selectThread('${esc(addr)}')">Message</button>` : ""}
     </div>`;
   }).join("") || "<span style='color:var(--muted)'>No contacts loaded.</span>";
 
   document.getElementById("presets-list").innerHTML = (STATE.presets || []).map(p =>
-    `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
-      <div><strong>[${esc(p.code)}]</strong> ${esc(p.text)}</div>
-      <div style="font-size:12px;color:var(--muted)">To: ${esc((p.addresses||[]).join(", "))}</div>
+    `<div class="list-row">
+      <div class="list-row-main">
+        <div><strong>[${esc(p.code)}]</strong> ${esc(p.text)}</div>
+        <div style="font-size:12px;color:var(--muted)">To: ${esc((p.addresses||[]).join(", "))}</div>
+      </div>
     </div>`
   ).join("") || "<span style='color:var(--muted)'>No presets loaded.</span>";
 
   document.getElementById("quicktexts-list").innerHTML = (STATE.quick_texts || []).map(q =>
-    `<div style="padding:7px 0;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
-      <span>${esc(q)}</span>
-      <button style="font-size:12px;padding:3px 8px" onclick="showTab('messages');document.getElementById('send-text').value='${esc(q)}';updateCharCount()">Use</button>
+    `<div class="list-row">
+      <span class="list-row-main">${esc(q)}</span>
+      <button class="sm" onclick="showTab('messages');document.getElementById('send-text').value='${esc(q)}';updateCharCount()">Use</button>
     </div>`
   ).join("") || "<span style='color:var(--muted)'>No quick texts loaded.</span>";
 }
@@ -407,6 +801,13 @@ function updateCharCount() {
   const el = document.getElementById("char-count");
   el.textContent = n + " / 160";
   el.style.color = n > 160 ? "var(--danger)" : "var(--muted)";
+}
+
+function handleComposeKey(ev) {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === "Enter") {
+    ev.preventDefault();
+    if (!document.getElementById("btn-send").disabled) doSend();
+  }
 }
 
 async function api(path, method="GET", body=null) {
@@ -469,6 +870,7 @@ async function doSend() {
   } catch (e) { toast("Send failed: " + e.message); }
 }
 
+initSidebarLayout();
 const es = new EventSource("/api/events");
 es.onmessage = () => refreshState();
 refreshState();
